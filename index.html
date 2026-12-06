@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flotta — Trattori e Rimorchi</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#111827" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Trattori e Rimorchi</h1>
+      <p class="subtitle">Gestione flotta — vista rapida</p>
+    </div>
+    <div class="topbar-actions">
+      <button id="btnExport" class="btn btn-ghost" type="button">Esporta JSON</button>
+      <label class="btn btn-ghost" for="importFile">Importa</label>
+      <input id="importFile" type="file" accept=".json" hidden />
+    </div>
+  </header>
+
+<main class="container">
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="tractors" type="button">
+        Trattori <span id="countTractors" class="badge">0</span>
+      </button>
+      <button class="tab" data-tab="trailers" type="button">
+        Rimorchi <span id="countTrailers" class="badge">0</span>
+      </button>
+    </nav>
+
+    <section class="toolbar">
+      <input
+        id="searchInput"
+        class="input search"
+        type="search"
+        placeholder="Cerca per targa, marca, modello o anno..."
+      />
+      <select id="sortSelect" class="input sort-select" aria-label="Ordina per">
+        <option value="plate_asc">Ordina per targa (A-Z)</option>
+        <option value="year_asc">Età: più vecchi prima</option>
+        <option value="year_desc">Età: più nuovi prima</option>
+        <option value="rev_asc">Revisione: scadenza più vicina</option>
+        <option value="atp_asc">ATP: scadenza più vicina</option>
+      </select>
+      <button id="btnToggleForm" class="btn btn-primary" type="button">
+        + Aggiungi
+      </button>
+    </section>
+
+    <form id="fleetForm" class="card form-card hidden">
+      <h2 id="formTitle">Nuovo trattore</h2>
+
+      <div class="grid-2">
+        <label class="field">
+          <span>Targa *</span>
+          <input id="plateInput" class="input plate-input" type="text" required placeholder="ES. GA123BC" />
+        </label>
+
+        <label class="field" id="brandSelectField">
+          <span>Marca trattore</span>
+          <select id="brandSelect" class="input">
+            <option value="DAF">DAF</option>
+            <option value="IVECO">IVECO</option>
+            <option value="Volvo">Volvo</option>
+            <option value="Scania">Scania</option>
+            <option value="MAN">MAN</option>
+            <option value="Mercedes-Benz">Mercedes-Benz</option>
+            <option value="Renault">Renault</option>
+            <option value="Ford">Ford</option>
+            <option value="Altro">Altro</option>
+          </select>
+        </label>
+
+        <label class="field hidden" id="brandTextField">
+          <span>Marca rimorchio</span>
+          <input id="brandTextInput" class="input" type="text" placeholder="Es. Schmitz, Krone, Lamberet..." />
+        </label>
+      </div>
+
+      <div class="grid-3">
+        <label class="field">
+          <span>Modello / Tipo</span>
+          <input id="modelInput" class="input" type="text" placeholder="Es. XF 480 / Frigo" />
+        </label>
+
+        <label class="field">
+          <span>Anno immatricolazione</span>
+          <input id="yearInput" class="input" type="number" min="1970" max="2035" placeholder="Es. 2021" />
+        </label>
+
+        <label class="field">
+          <span>Scadenza revisione</span>
+          <input id="revisionInput" class="input" type="date" />
+        </label>
+      </div>
+
+      <div class="grid-2">
+        <label class="field hidden" id="atpField">
+          <span>Scadenza ATP (frigo/isotermico)</span>
+          <input id="atpInput" class="input" type="date" />
+        </label>
+
+        <label class="field">
+          <span>Stato</span>
+          <select id="statusInput" class="input">
+            <option value="attivo">Operativo</option>
+            <option value="officina">In officina</option>
+            <option value="fermo">Fermo</option>
+          </select>
+        </label>
+
+        <label class="field" id="linkedTrailerField">
+          <span>Rimorchio agganciato (opzionale)</span>
+          <select id="linkedTrailerSelect" class="input">
+            <option value="">— Nessun rimorchio —</option>
+          </select>
+        </label>
+      </div>
+
+      <label class="field">
+        <span>Libretto / Documento (PDF)</span>
+        <input id="pdfInput" class="input" type="file" accept="application/pdf,.pdf" />
+        <small id="currentPdfLabel" class="hint-text">Nessun PDF allegato</small>
+      </label>
+
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Salva</button>
+        <button type="button" id="btnCancelForm" class="btn btn-ghost">Annulla</button>
+      </div>
+    </form>
+
+    <div id="cardsList" class="cards-grid"></div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

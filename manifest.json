@@ -1,0 +1,19 @@
+{
+  "name": "Gestione Flotta — Trattori e Rimorchi",
+  "short_name": "Flotta",
+  "description": "Gestione rapida di trattori, rimorchi, autisti e viaggi.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0f172a",
+  "theme_color": "#111827",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='108' fill='%230f172a'/%3E%3Crect x='36' y='36' width='440' height='440' rx='84' fill='%231e293b' stroke='%2338bdf8' stroke-width='12'/%3E%3Cpath d='M96 310V186c0-18 14-32 32-32h168c18 0 32 14 32 32v34h46c15 0 28 9 34 23l22 52c3 7 4 14 4 21v18c0 13-11 24-24 24h-18a42 42 0 0 1-82 0H210a42 42 0 0 1-82 0h-8c-13 0-24-11-24-24v-24zm232-64v58h72l-16-40c-4-11-14-18-26-18h-30z' fill='%2338bdf8'/%3E%3Ccircle cx='169' cy='358' r='26' fill='%23f8fafc'/%3E%3Ccircle cx='351' cy='358' r='26' fill='%23f8fafc'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
