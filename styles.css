@@ -358,3 +358,21 @@ body {
   padding-top: 6px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
+
+.tabs {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+@media (max-width: 540px) {
+  .tabs {
+    grid-template-columns: 1fr;
+  }
+}
+
+.deadline-soon strong {
+  color: var(--warn-fg);
+}
+
+.deadline-expired strong {
+  color: #f87171;
+}

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Flotta — Trattori e Rimorchi</title>
+  <title>Flotta — Mezzi e Autisti</title>
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#111827" />
   <link rel="stylesheet" href="styles.css" />
@@ -11,8 +11,8 @@
 <body>
   <header class="topbar">
     <div>
-      <h1>Trattori e Rimorchi</h1>
-      <p class="subtitle">Gestione flotta — vista rapida</p>
+      <h1>Gestione Flotta</h1>
+      <p class="subtitle">Mezzi e autisti — vista rapida</p>
     </div>
     <div class="topbar-actions">
       <button id="btnExport" class="btn btn-ghost" type="button">Esporta JSON</button>
@@ -21,13 +21,16 @@
     </div>
   </header>
 
-<main class="container">
+  <main class="container">
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="tractors" type="button">
         Trattori <span id="countTractors" class="badge">0</span>
       </button>
       <button class="tab" data-tab="trailers" type="button">
         Rimorchi <span id="countTrailers" class="badge">0</span>
+      </button>
+      <button class="tab" data-tab="drivers" type="button">
+        Autisti <span id="countDrivers" class="badge">0</span>
       </button>
     </nav>
 
@@ -50,6 +53,7 @@
       </button>
     </section>
 
+    <!-- FORM MEZZI (TRATTORI / RIMORCHI) -->
     <form id="fleetForm" class="card form-card hidden">
       <h2 id="formTitle">Nuovo trattore</h2>
 
@@ -129,6 +133,65 @@
       <div class="form-actions">
         <button type="submit" class="btn btn-primary">Salva</button>
         <button type="button" id="btnCancelForm" class="btn btn-ghost">Annulla</button>
+      </div>
+    </form>
+
+    <!-- FORM AUTISTI -->
+    <form id="driverForm" class="card form-card hidden">
+      <h2 id="driverFormTitle">Nuovo autista</h2>
+
+      <div class="grid-2">
+        <label class="field">
+          <span>Nome e cognome *</span>
+          <input id="driverFullNameInput" class="input" type="text" required placeholder="Es. Ionut Popescu" />
+        </label>
+
+        <label class="field">
+          <span>Nome assegnato (nickname)</span>
+          <input id="driverNicknameInput" class="input" type="text" placeholder="Es. Ivan (se vuoto usa il nome)" />
+        </label>
+      </div>
+
+      <div class="grid-2">
+        <label class="field">
+          <span>Telefono</span>
+          <input id="driverPhoneInput" class="input" type="tel" placeholder="Es. +39 333 1234567" />
+        </label>
+
+        <label class="field">
+          <span>Nazionalità</span>
+          <input id="driverNationalityInput" class="input" type="text" placeholder="Es. Italia, Romania..." />
+        </label>
+      </div>
+
+      <div class="grid-2">
+        <label class="field">
+          <span>Scadenza patente</span>
+          <input id="driverLicenseExpiryInput" class="input" type="date" />
+        </label>
+
+        <label class="field">
+          <span>Scadenza CQC</span>
+          <input id="driverCqcExpiryInput" class="input" type="date" />
+        </label>
+      </div>
+
+      <label class="field">
+        <span>Camion assegnato (solo trattori disponibili)</span>
+        <select id="driverVehicleSelect" class="input">
+          <option value="">— Nessun camion assegnato —</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Documento PDF (Patente / CQC)</span>
+        <input id="driverPdfInput" class="input" type="file" accept="application/pdf,.pdf" />
+        <small id="driverCurrentPdfLabel" class="hint-text">Nessun PDF allegato</small>
+      </label>
+
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Salva</button>
+        <button type="button" id="btnCancelDriverForm" class="btn btn-ghost">Annulla</button>
       </div>
     </form>
 
