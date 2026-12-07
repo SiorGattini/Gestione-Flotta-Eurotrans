@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Flotta — Mezzi e Autisti</title>
+  <title>Gestione Flotta — Viaggi, Mezzi e Autisti</title>
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#111827" />
   <link rel="stylesheet" href="styles.css" />
@@ -11,10 +11,11 @@
 <body>
   <header class="topbar">
     <div>
-      <h1>Gestione Flotta</h1>
-      <p class="subtitle">Mezzi e autisti — vista rapida</p>
+      <h1 id="mainHeaderTitle">Viaggi &amp; Turni</h1>
+      <p id="mainHeaderSubtitle" class="subtitle">Programmazione giornaliera autisti</p>
     </div>
     <div class="topbar-actions">
+      <button id="btnSwitchMode" class="btn btn-primary" type="button">Database (Mezzi / Autisti)</button>
       <button id="btnExport" class="btn btn-ghost" type="button">Esporta JSON</button>
       <label class="btn btn-ghost" for="importFile">Importa</label>
       <input id="importFile" type="file" accept=".json" hidden />
@@ -22,180 +23,211 @@
   </header>
 
   <main class="container">
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="tractors" type="button">
-        Trattori <span id="countTractors" class="badge">0</span>
-      </button>
-      <button class="tab" data-tab="trailers" type="button">
-        Rimorchi <span id="countTrailers" class="badge">0</span>
-      </button>
-      <button class="tab" data-tab="drivers" type="button">
-        Autisti <span id="countDrivers" class="badge">0</span>
-      </button>
-    </nav>
+    <!-- ==================== VISTA 1: OPERATIVO GIORNALIERO (VIAGGI & TURNI) ==================== -->
+    <section id="tripsView">
+      <div class="date-bar card">
+        <div class="date-nav-group">
+          <button id="btnPrevDay" class="btn btn-ghost" type="button">← Ieri</button>
+          <button id="btnToday" class="btn btn-ghost" type="button">Oggi</button>
+          <button id="btnNextDay" class="btn btn-ghost" type="button">Domani →</button>
+        </div>
 
-    <section class="toolbar">
-      <input
-        id="searchInput"
-        class="input search"
-        type="search"
-        placeholder="Cerca per targa, marca, modello o anno..."
-      />
-      <select id="sortSelect" class="input sort-select" aria-label="Ordina per">
-        <option value="plate_asc">Ordina per targa (A-Z)</option>
-        <option value="year_asc">Età: più vecchi prima</option>
-        <option value="year_desc">Età: più nuovi prima</option>
-        <option value="rev_asc">Revisione: scadenza più vicina</option>
-        <option value="atp_asc">ATP: scadenza più vicina</option>
-      </select>
-      <button id="btnToggleForm" class="btn btn-primary" type="button">
-        + Aggiungi
-      </button>
+        <div class="date-picker-group">
+          <span id="selectedDateLabel" class="date-human-label"></span>
+          <input id="tripDateInput" class="input date-input" type="date" aria-label="Seleziona data" />
+        </div>
+      </div>
+
+      <div class="trips-toolbar">
+        <input
+          id="tripSearchInput"
+          class="input search"
+          type="search"
+          placeholder="Filtra autista, targa o destinazione del giorno..."
+        />
+        <span id="tripDayStats" class="day-stats-pill">0 autisti</span>
+      </div>
+
+      <div id="tripsList" class="trips-list"></div>
     </section>
 
-    <!-- FORM MEZZI (TRATTORI / RIMORCHI) -->
-    <form id="fleetForm" class="card form-card hidden">
-      <h2 id="formTitle">Nuovo trattore</h2>
+    <!-- ==================== VISTA 2: DATABASE (TRATTORI / RIMORCHI / AUTISTI) ==================== -->
+    <section id="databaseView" class="hidden">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="tractors" type="button">
+          Trattori <span id="countTractors" class="badge">0</span>
+        </button>
+        <button class="tab" data-tab="trailers" type="button">
+          Rimorchi <span id="countTrailers" class="badge">0</span>
+        </button>
+        <button class="tab" data-tab="drivers" type="button">
+          Autisti <span id="countDrivers" class="badge">0</span>
+        </button>
+      </nav>
 
-      <div class="grid-2">
-        <label class="field">
-          <span>Targa *</span>
-          <input id="plateInput" class="input plate-input" type="text" required placeholder="ES. GA123BC" />
-        </label>
-
-        <label class="field" id="brandSelectField">
-          <span>Marca trattore</span>
-          <select id="brandSelect" class="input">
-            <option value="DAF">DAF</option>
-            <option value="IVECO">IVECO</option>
-            <option value="Volvo">Volvo</option>
-            <option value="Scania">Scania</option>
-            <option value="MAN">MAN</option>
-            <option value="Mercedes-Benz">Mercedes-Benz</option>
-            <option value="Renault">Renault</option>
-            <option value="Ford">Ford</option>
-            <option value="Altro">Altro</option>
-          </select>
-        </label>
-
-        <label class="field hidden" id="brandTextField">
-          <span>Marca rimorchio</span>
-          <input id="brandTextInput" class="input" type="text" placeholder="Es. Schmitz, Krone, Lamberet..." />
-        </label>
-      </div>
-
-      <div class="grid-3">
-        <label class="field">
-          <span>Modello / Tipo</span>
-          <input id="modelInput" class="input" type="text" placeholder="Es. XF 480 / Frigo" />
-        </label>
-
-        <label class="field">
-          <span>Anno immatricolazione</span>
-          <input id="yearInput" class="input" type="number" min="1970" max="2035" placeholder="Es. 2021" />
-        </label>
-
-        <label class="field">
-          <span>Scadenza revisione</span>
-          <input id="revisionInput" class="input" type="date" />
-        </label>
-      </div>
-
-      <div class="grid-2">
-        <label class="field hidden" id="atpField">
-          <span>Scadenza ATP (frigo/isotermico)</span>
-          <input id="atpInput" class="input" type="date" />
-        </label>
-
-        <label class="field">
-          <span>Stato</span>
-          <select id="statusInput" class="input">
-            <option value="attivo">Operativo</option>
-            <option value="officina">In officina</option>
-            <option value="fermo">Fermo</option>
-          </select>
-        </label>
-
-        <label class="field" id="linkedTrailerField">
-          <span>Rimorchio agganciato (opzionale)</span>
-          <select id="linkedTrailerSelect" class="input">
-            <option value="">— Nessun rimorchio —</option>
-          </select>
-        </label>
-      </div>
-
-      <label class="field">
-        <span>Libretto / Documento (PDF)</span>
-        <input id="pdfInput" class="input" type="file" accept="application/pdf,.pdf" />
-        <small id="currentPdfLabel" class="hint-text">Nessun PDF allegato</small>
-      </label>
-
-      <div class="form-actions">
-        <button type="submit" class="btn btn-primary">Salva</button>
-        <button type="button" id="btnCancelForm" class="btn btn-ghost">Annulla</button>
-      </div>
-    </form>
-
-    <!-- FORM AUTISTI -->
-    <form id="driverForm" class="card form-card hidden">
-      <h2 id="driverFormTitle">Nuovo autista</h2>
-
-      <div class="grid-2">
-        <label class="field">
-          <span>Nome e cognome *</span>
-          <input id="driverFullNameInput" class="input" type="text" required placeholder="Es. Ionut Popescu" />
-        </label>
-
-        <label class="field">
-          <span>Nome assegnato (nickname)</span>
-          <input id="driverNicknameInput" class="input" type="text" placeholder="Es. Ivan (se vuoto usa il nome)" />
-        </label>
-      </div>
-
-      <div class="grid-2">
-        <label class="field">
-          <span>Telefono</span>
-          <input id="driverPhoneInput" class="input" type="tel" placeholder="Es. +39 333 1234567" />
-        </label>
-
-        <label class="field">
-          <span>Nazionalità</span>
-          <input id="driverNationalityInput" class="input" type="text" placeholder="Es. Italia, Romania..." />
-        </label>
-      </div>
-
-      <div class="grid-2">
-        <label class="field">
-          <span>Scadenza patente</span>
-          <input id="driverLicenseExpiryInput" class="input" type="date" />
-        </label>
-
-        <label class="field">
-          <span>Scadenza CQC</span>
-          <input id="driverCqcExpiryInput" class="input" type="date" />
-        </label>
-      </div>
-
-      <label class="field">
-        <span>Camion assegnato (solo trattori disponibili)</span>
-        <select id="driverVehicleSelect" class="input">
-          <option value="">— Nessun camion assegnato —</option>
+      <section class="toolbar">
+        <input
+          id="searchInput"
+          class="input search"
+          type="search"
+          placeholder="Cerca per targa, marca, modello o anno..."
+        />
+        <select id="sortSelect" class="input sort-select" aria-label="Ordina per">
+          <option value="plate_asc">Ordina per targa (A-Z)</option>
+          <option value="year_asc">Età: più vecchi prima</option>
+          <option value="year_desc">Età: più nuovi prima</option>
+          <option value="rev_asc">Revisione: scadenza più vicina</option>
+          <option value="atp_asc">ATP: scadenza più vicina</option>
         </select>
-      </label>
+        <button id="btnToggleForm" class="btn btn-primary" type="button">
+          + Aggiungi
+        </button>
+      </section>
 
-      <label class="field">
-        <span>Documento PDF (Patente / CQC)</span>
-        <input id="driverPdfInput" class="input" type="file" accept="application/pdf,.pdf" />
-        <small id="driverCurrentPdfLabel" class="hint-text">Nessun PDF allegato</small>
-      </label>
+      <!-- FORM MEZZI (TRATTORI / RIMORCHI) -->
+      <form id="fleetForm" class="card form-card hidden">
+        <h2 id="formTitle">Nuovo trattore</h2>
 
-      <div class="form-actions">
-        <button type="submit" class="btn btn-primary">Salva</button>
-        <button type="button" id="btnCancelDriverForm" class="btn btn-ghost">Annulla</button>
-      </div>
-    </form>
+        <div class="grid-2">
+          <label class="field">
+            <span>Targa *</span>
+            <input id="plateInput" class="input plate-input" type="text" required placeholder="ES. GA123BC" />
+          </label>
 
-    <div id="cardsList" class="cards-grid"></div>
+          <label class="field" id="brandSelectField">
+            <span>Marca trattore</span>
+            <select id="brandSelect" class="input">
+              <option value="DAF">DAF</option>
+              <option value="IVECO">IVECO</option>
+              <option value="Volvo">Volvo</option>
+              <option value="Scania">Scania</option>
+              <option value="MAN">MAN</option>
+              <option value="Mercedes-Benz">Mercedes-Benz</option>
+              <option value="Renault">Renault</option>
+              <option value="Ford">Ford</option>
+              <option value="Altro">Altro</option>
+            </select>
+          </label>
+
+          <label class="field hidden" id="brandTextField">
+            <span>Marca rimorchio</span>
+            <input id="brandTextInput" class="input" type="text" placeholder="Es. Schmitz, Krone, Lamberet..." />
+          </label>
+        </div>
+
+        <div class="grid-3">
+          <label class="field">
+            <span>Modello / Tipo</span>
+            <input id="modelInput" class="input" type="text" placeholder="Es. XF 480 / Frigo" />
+          </label>
+
+          <label class="field">
+            <span>Anno immatricolazione</span>
+            <input id="yearInput" class="input" type="number" min="1970" max="2035" placeholder="Es. 2021" />
+          </label>
+
+          <label class="field">
+            <span>Scadenza revisione</span>
+            <input id="revisionInput" class="input" type="date" />
+          </label>
+        </div>
+
+        <div class="grid-2">
+          <label class="field hidden" id="atpField">
+            <span>Scadenza ATP (frigo/isotermico)</span>
+            <input id="atpInput" class="input" type="date" />
+          </label>
+
+          <label class="field">
+            <span>Stato</span>
+            <select id="statusInput" class="input">
+              <option value="attivo">Operativo</option>
+              <option value="officina">In officina</option>
+              <option value="fermo">Fermo</option>
+            </select>
+          </label>
+
+          <label class="field" id="linkedTrailerField">
+            <span>Rimorchio agganciato (opzionale)</span>
+            <select id="linkedTrailerSelect" class="input">
+              <option value="">— Nessun rimorchio —</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Libretto / Documento (PDF)</span>
+          <input id="pdfInput" class="input" type="file" accept="application/pdf,.pdf" />
+          <small id="currentPdfLabel" class="hint-text">Nessun PDF allegato</small>
+        </label>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Salva</button>
+          <button type="button" id="btnCancelForm" class="btn btn-ghost">Annulla</button>
+        </div>
+      </form>
+
+      <!-- FORM AUTISTI -->
+      <form id="driverForm" class="card form-card hidden">
+        <h2 id="driverFormTitle">Nuovo autista</h2>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>Nome e cognome *</span>
+            <input id="driverFullNameInput" class="input" type="text" required placeholder="Es. Ionut Popescu" />
+          </label>
+
+          <label class="field">
+            <span>Nome assegnato (nickname)</span>
+            <input id="driverNicknameInput" class="input" type="text" placeholder="Es. Ivan (se vuoto usa il nome)" />
+          </label>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>Telefono</span>
+            <input id="driverPhoneInput" class="input" type="tel" placeholder="Es. +39 333 1234567" />
+          </label>
+
+          <label class="field">
+            <span>Nazionalità</span>
+            <input id="driverNationalityInput" class="input" type="text" placeholder="Es. Italia, Romania..." />
+          </label>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>Scadenza patente</span>
+            <input id="driverLicenseExpiryInput" class="input" type="date" />
+          </label>
+
+          <label class="field">
+            <span>Scadenza CQC</span>
+            <input id="driverCqcExpiryInput" class="input" type="date" />
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Camion assegnato (solo trattori disponibili)</span>
+          <select id="driverVehicleSelect" class="input">
+            <option value="">— Nessun camion assegnato —</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Documento PDF (Patente / CQC)</span>
+          <input id="driverPdfInput" class="input" type="file" accept="application/pdf,.pdf" />
+          <small id="driverCurrentPdfLabel" class="hint-text">Nessun PDF allegato</small>
+        </label>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Salva</button>
+          <button type="button" id="btnCancelDriverForm" class="btn btn-ghost">Annulla</button>
+        </div>
+      </form>
+
+      <div id="cardsList" class="cards-grid"></div>
+    </section>
   </main>
 
   <script src="app.js"></script>

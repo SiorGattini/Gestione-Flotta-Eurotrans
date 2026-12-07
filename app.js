@@ -44,15 +44,36 @@ const defaultData = {
       pdfData: ""
     }
   ],
-  drivers: []
+  drivers: [],
+  tripsByDate: {},
+  restByDriver: {}
 };
 
 let state = loadState();
+let currentView = "trips"; // "trips" | "database"
 let activeTab = "tractors";
 let editingId = null;
 let pendingPdf = { name: "", data: "" };
+let selectedDate = getTodayISO();
+const openRestPanels = new Set();
 
 const el = {
+  // Header e switch vista
+  mainHeaderTitle: document.getElementById("mainHeaderTitle"),
+  mainHeaderSubtitle: document.getElementById("mainHeaderSubtitle"),
+  btnSwitchMode: document.getElementById("btnSwitchMode"),
+  tripsView: document.getElementById("tripsView"),
+  databaseView: document.getElementById("databaseView"),
+  // Sezione Viaggi & Turni
+  btnPrevDay: document.getElementById("btnPrevDay"),
+  btnToday: document.getElementById("btnToday"),
+  btnNextDay: document.getElementById("btnNextDay"),
+  selectedDateLabel: document.getElementById("selectedDateLabel"),
+  tripDateInput: document.getElementById("tripDateInput"),
+  tripSearchInput: document.getElementById("tripSearchInput"),
+  tripDayStats: document.getElementById("tripDayStats"),
+  tripsList: document.getElementById("tripsList"),
+  // Sezione Database
   cardsList: document.getElementById("cardsList"),
   searchInput: document.getElementById("searchInput"),
   sortSelect: document.getElementById("sortSelect"),
@@ -97,6 +118,35 @@ const el = {
   importFile: document.getElementById("importFile")
 };
 
+function getTodayISO() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function shiftISO(isoDate, deltaDays) {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(y, m - 1, d + deltaDays);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function formatDateHumanIT(isoDate) {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  const formatted = dt.toLocaleDateString("it-IT", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  });
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -105,20 +155,22 @@ function loadState() {
     return {
       tractors: Array.isArray(parsed.tractors) ? parsed.tractors : [],
       trailers: Array.isArray(parsed.trailers) ? parsed.trailers : [],
-      drivers: Array.isArray(parsed.drivers) ? parsed.drivers : []
+      drivers: Array.isArray(parsed.drivers) ? parsed.drivers : [],
+      tripsByDate: parsed.tripsByDate && typeof parsed.tripsByDate === "object" ? parsed.tripsByDate : {},
+      restByDriver: parsed.restByDriver && typeof parsed.restByDriver === "object" ? parsed.restByDriver : {}
     };
   } catch {
     return structuredClone(defaultData);
   }
 }
 
-function saveState() {
+function saveState(refreshCounters = true) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     alert("Spazio memoria browser pieno: rimuovi o alleggerisci qualche PDF allegato.");
   }
-  updateCounters();
+  if (refreshCounters) updateCounters();
 }
 
 function updateCounters() {
@@ -126,6 +178,393 @@ function updateCounters() {
   el.countTrailers.textContent = state.trailers.length;
   if (el.countDrivers) el.countDrivers.textContent = state.drivers.length;
 }
+
+function switchView(view) {
+  currentView = view;
+  const isTrips = view === "trips";
+  el.tripsView.classList.toggle("hidden", !isTrips);
+  el.databaseView.classList.toggle("hidden", isTrips);
+
+  if (isTrips) {
+    el.mainHeaderTitle.textContent = "Viaggi & Turni";
+    el.mainHeaderSubtitle.textContent = "Programmazione giornaliera autisti";
+    el.btnSwitchMode.textContent = "Database (Mezzi / Autisti)";
+    renderTrips();
+  } else {
+    el.mainHeaderTitle.textContent = "Database Flotta";
+    el.mainHeaderSubtitle.textContent = "Trattori, rimorchi e autisti";
+    el.btnSwitchMode.textContent = "← Torna ai Viaggi";
+    closeForms();
+    updateToolbarForTab();
+    renderDatabase();
+  }
+}
+
+/* ==================== LOGICA VIAGGI & TURNI ==================== */
+
+function getDriverTripRecord(dateISO, driverId) {
+  if (!state.tripsByDate[dateISO]) state.tripsByDate[dateISO] = {};
+  if (!state.tripsByDate[dateISO][driverId]) {
+    state.tripsByDate[dateISO][driverId] = {
+      pickupOut: "",
+      mainTrip: "",
+      pickupBack: "",
+      onLeave: false
+    };
+  }
+  return state.tripsByDate[dateISO][driverId];
+}
+
+function getDriverRestRecord(driverId) {
+  if (!state.restByDriver[driverId]) {
+    state.restByDriver[driverId] = {
+      endTurn: "",
+      startTurn: "",
+      prevReduced: false
+    };
+  }
+  return state.restByDriver[driverId];
+}
+
+function splitIsoDateTime(isoVal) {
+  if (!isoVal || !isoVal.includes("T")) {
+    return { date: "", hour: "18", minute: "00" };
+  }
+  const [datePart, timePart] = isoVal.split("T");
+  const [rawH = "18", rawM = "00"] = timePart.split(":");
+  const h = String(Math.min(23, Math.max(0, Number(rawH) || 0))).padStart(2, "0");
+  const mNum = Number(rawM) || 0;
+  const snappedM = ["00", "15", "30", "45"][Math.round(mNum / 15) % 4];
+  return { date: datePart, hour: h, minute: snappedM };
+}
+
+function buildHourOptions(selectedHour) {
+  let html = "";
+  for (let i = 0; i < 24; i++) {
+    const val = String(i).padStart(2, "0");
+    html += `<option value="${val}" ${val === selectedHour ? "selected" : ""}>${val}</option>`;
+  }
+  return html;
+}
+
+function buildQuarterOptions(selectedMin) {
+  return ["00", "15", "30", "45"]
+    .map((val) => `<option value="${val}" ${val === selectedMin ? "selected" : ""}>${val}</option>`)
+    .join("");
+}
+
+function calculateWeeklyRest(restRec) {
+  if (!restRec.endTurn || !restRec.startTurn) {
+    return {
+      statusClass: "rest-neutral",
+      title: "Inserisci fine e inizio turno settimanale",
+      detail: "Calcola in automatico ore di pausa (45h regolare / 24h ridotta) ed eventuale recupero."
+    };
+  }
+
+  const endMs = new Date(restRec.endTurn).getTime();
+  const startMs = new Date(restRec.startTurn).getTime();
+  const diffMin = Math.round((startMs - endMs) / 60000);
+
+  if (Number.isNaN(diffMin) || diffMin <= 0) {
+    return {
+      statusClass: "rest-bad",
+      title: "Orari non validi",
+      detail: "La ripartenza deve essere successiva alla fine del turno."
+    };
+  }
+
+  const hours = Math.floor(diffMin / 60);
+  const mins = diffMin % 60;
+  const durationStr = `${hours}h ${String(mins).padStart(2, "0")}m`;
+
+  if (diffMin >= 45 * 60) {
+    return {
+      statusClass: "rest-ok",
+      title: `Pausa: ${durationStr} — Riposo Regolare (OK)`,
+      detail: "Nessun recupero necessario."
+    };
+  }
+
+  if (diffMin >= 24 * 60) {
+    const missingMin = 45 * 60 - diffMin;
+    const recH = Math.floor(missingMin / 60);
+    const recM = missingMin % 60;
+    const recStr = `${recH}h ${String(recM).padStart(2, "0")}m`;
+
+    if (restRec.prevReduced) {
+      return {
+        statusClass: "rest-bad",
+        title: `Pausa: ${durationStr} — ATTENZIONE: secondo ridotto consecutivo`,
+        detail: `Mancano ${recStr} alle 45h, ma dopo un ridotto serve un riposo regolare da 45h.`
+      };
+    }
+
+    return {
+      statusClass: "rest-warn",
+      title: `Pausa: ${durationStr} — Riposo Ridotto`,
+      detail: `Recupero da fare: ${recStr} entro la fine della 3ª settimana successiva.`
+    };
+  }
+
+  return {
+    statusClass: "rest-bad",
+    title: `Pausa: ${durationStr} — Riposo Insufficiente (< 24h)`,
+    detail: "Sotto il minimo consentito di 24 ore per il riposo settimanale ridotto."
+  };
+}
+
+function escapeAttr(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function renderTrips() {
+  if (el.tripDateInput) el.tripDateInput.value = selectedDate;
+  if (el.selectedDateLabel) el.selectedDateLabel.textContent = formatDateHumanIT(selectedDate);
+
+  const q = (el.tripSearchInput?.value || "").trim().toLowerCase();
+  const sortedDrivers = [...state.drivers].sort((a, b) =>
+    getAssignedName(a).localeCompare(getAssignedName(b), "it")
+  );
+
+  if (sortedDrivers.length === 0) {
+    el.tripDayStats.textContent = "0 autisti";
+    el.tripsList.innerHTML = `
+      <div class="card empty-trips">
+        <p>Non hai ancora inserito autisti nel database.</p>
+        <button id="btnGoAddDrivers" class="btn btn-primary" type="button">Apri Database e aggiungi autisti</button>
+      </div>
+    `;
+    document.getElementById("btnGoAddDrivers")?.addEventListener("click", () => {
+      switchView("database");
+      document.querySelector('.tab[data-tab="drivers"]')?.click();
+    });
+    return;
+  }
+
+  let activeCount = 0;
+  let leaveCount = 0;
+
+  const visibleDrivers = sortedDrivers.filter((driver) => {
+    const trip = getDriverTripRecord(selectedDate, driver.id);
+    if (trip.onLeave) leaveCount++;
+    else activeCount++;
+
+    if (!q) return true;
+    const tractor = driver.vehicleId ? state.tractors.find((t) => t.id === driver.vehicleId) : null;
+    const trailer = tractor?.trailerId ? state.trailers.find((r) => r.id === tractor.trailerId) : null;
+    const hay = `${getAssignedName(driver)} ${driver.fullName} ${tractor?.plate || ""} ${trailer?.plate || ""} ${trip.pickupOut} ${trip.mainTrip} ${trip.pickupBack}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  el.tripDayStats.textContent = `${activeCount} operativi · ${leaveCount} in ferie`;
+
+  if (visibleDrivers.length === 0) {
+    el.tripsList.innerHTML = `<div class="card meta-line">Nessun autista o viaggio trovato per questa ricerca.</div>`;
+    return;
+  }
+
+  el.tripsList.innerHTML = "";
+  visibleDrivers.forEach((driver) => {
+    const assignedName = getAssignedName(driver);
+    const tractor = driver.vehicleId ? state.tractors.find((t) => t.id === driver.vehicleId) : null;
+    const trailer = tractor?.trailerId ? state.trailers.find((r) => r.id === tractor.trailerId) : null;
+    const trip = getDriverTripRecord(selectedDate, driver.id);
+    const restRec = getDriverRestRecord(driver.id);
+    const restInfo = calculateWeeklyRest(restRec);
+    const isRestOpen = openRestPanels.has(driver.id);
+
+    const endParts = splitIsoDateTime(restRec.endTurn);
+    const startParts = splitIsoDateTime(restRec.startTurn);
+
+    const card = document.createElement("article");
+    card.className = `trip-driver-card ${trip.onLeave ? "is-leave" : ""}`;
+    card.innerHTML = `
+      <div class="trip-card-header">
+        <div class="trip-driver-info">
+          <div class="trip-driver-title-row">
+            <span class="trip-driver-name">${escapeAttr(assignedName)}</span>
+            ${trip.onLeave ? `<span class="leave-badge">IN FERIE</span>` : ""}
+          </div>
+          <div class="trip-vehicle-sub">
+            ${tractor
+              ? `${escapeAttr(tractor.brand || "")} ${escapeAttr(tractor.model || "")} · <strong>${escapeAttr(tractor.plate)}</strong>${trailer ? ` + Rimorchio <strong>${escapeAttr(trailer.plate)}</strong>` : ""}`.trim()
+              : "Nessun camion assegnato"
+            }
+          </div>
+        </div>
+
+        <div class="trip-card-controls">
+          <button
+            type="button"
+            class="btn ${isRestOpen ? "btn-primary" : "btn-ghost"}"
+            data-toggle-rest="${driver.id}"
+          >
+            Calcola Pausa
+          </button>
+          <button
+            type="button"
+            class="btn ${trip.onLeave ? "btn-leave-active" : "btn-ghost"}"
+            data-toggle-leave="${driver.id}"
+          >
+            ${trip.onLeave ? "Annulla Ferie" : "Metti in Ferie"}
+          </button>
+        </div>
+      </div>
+
+      <div class="rest-drawer ${isRestOpen ? "" : "hidden"}" data-rest-panel="${driver.id}">
+        <div class="rest-grid">
+          <div class="field">
+            <span>Fine turno settimanale (24h)</span>
+            <div class="dt-24-row">
+              <input
+                type="date"
+                class="input"
+                data-rest-end-date="${driver.id}"
+                value="${escapeAttr(endParts.date)}"
+              />
+              <select class="input time-part-select" data-rest-end-hour="${driver.id}" aria-label="Ora fine turno">
+                ${buildHourOptions(endParts.hour)}
+              </select>
+              <span class="time-sep">:</span>
+              <select class="input time-part-select" data-rest-end-min="${driver.id}" aria-label="Minuti fine turno">
+                ${buildQuarterOptions(endParts.minute)}
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <span>Inizio turno settimanale (24h)</span>
+            <div class="dt-24-row">
+              <input
+                type="date"
+                class="input"
+                data-rest-start-date="${driver.id}"
+                value="${escapeAttr(startParts.date)}"
+              />
+              <select class="input time-part-select" data-rest-start-hour="${driver.id}" aria-label="Ora inizio turno">
+                ${buildHourOptions(startParts.hour)}
+              </select>
+              <span class="time-sep">:</span>
+              <select class="input time-part-select" data-rest-start-min="${driver.id}" aria-label="Minuti inizio turno">
+                ${buildQuarterOptions(startParts.minute)}
+              </select>
+            </div>
+          </div>
+
+          <label class="rest-check-label">
+            <input
+              type="checkbox"
+              data-rest-prev="${driver.id}"
+              ${restRec.prevReduced ? "checked" : ""}
+            />
+            <span>Settimana scorsa già ridotta (&lt; 45h)</span>
+          </label>
+        </div>
+
+        <div class="rest-result ${restInfo.statusClass}" data-rest-result="${driver.id}">
+          <strong>${restInfo.title}</strong>
+          <span>${restInfo.detail}</span>
+        </div>
+      </div>
+
+      ${trip.onLeave ? `
+        <div class="leave-overlay-msg">
+          Autista in ferie per questa giornata — turni e ritiri annullati.
+        </div>
+      ` : `
+        <div class="trip-phases-grid">
+          <div class="phase-box">
+            <div class="phase-title">1. Ritiro Andata</div>
+            <input
+              type="text"
+              class="input"
+              data-field="pickupOut"
+              placeholder="Es. Lusia / Azienda agricola..."
+              value="${escapeAttr(trip.pickupOut)}"
+            />
+          </div>
+
+          <div class="phase-box phase-main">
+            <div class="phase-title">2. Viaggio</div>
+            <input
+              type="text"
+              class="input"
+              data-field="mainTrip"
+              placeholder="Es. Verona → Mercato Milano..."
+              value="${escapeAttr(trip.mainTrip)}"
+            />
+          </div>
+
+          <div class="phase-box">
+            <div class="phase-title">3. Ritiro Ritorno</div>
+            <input
+              type="text"
+              class="input"
+              data-field="pickupBack"
+              placeholder="Es. Rientro o ritiro giorno dopo..."
+              value="${escapeAttr(trip.pickupBack)}"
+            />
+          </div>
+        </div>
+      `}
+    `;
+
+    card.querySelectorAll("[data-field]").forEach((input) => {
+      input.addEventListener("input", (e) => {
+        const fieldName = e.target.dataset.field;
+        const rec = getDriverTripRecord(selectedDate, driver.id);
+        rec[fieldName] = e.target.value;
+        saveState(false);
+      });
+    });
+
+    card.querySelector("[data-toggle-leave]").addEventListener("click", () => {
+      const rec = getDriverTripRecord(selectedDate, driver.id);
+      rec.onLeave = !rec.onLeave;
+      saveState(false);
+      renderTrips();
+    });
+
+    card.querySelector("[data-toggle-rest]").addEventListener("click", () => {
+      if (openRestPanels.has(driver.id)) openRestPanels.delete(driver.id);
+      else openRestPanels.add(driver.id);
+      renderTrips();
+    });
+
+    const endDateIn = card.querySelector(`[data-rest-end-date="${driver.id}"]`);
+    const endHourIn = card.querySelector(`[data-rest-end-hour="${driver.id}"]`);
+    const endMinIn = card.querySelector(`[data-rest-end-min="${driver.id}"]`);
+    const startDateIn = card.querySelector(`[data-rest-start-date="${driver.id}"]`);
+    const startHourIn = card.querySelector(`[data-rest-start-hour="${driver.id}"]`);
+    const startMinIn = card.querySelector(`[data-rest-start-min="${driver.id}"]`);
+    const prevCheck = card.querySelector(`[data-rest-prev="${driver.id}"]`);
+    const resultBox = card.querySelector(`[data-rest-result="${driver.id}"]`);
+
+    const updateRestLive = () => {
+      const r = getDriverRestRecord(driver.id);
+      r.endTurn = endDateIn.value ? `${endDateIn.value}T${endHourIn.value}:${endMinIn.value}` : "";
+      r.startTurn = startDateIn.value ? `${startDateIn.value}T${startHourIn.value}:${startMinIn.value}` : "";
+      r.prevReduced = prevCheck.checked;
+      saveState(false);
+      const info = calculateWeeklyRest(r);
+      resultBox.className = `rest-result ${info.statusClass}`;
+      resultBox.innerHTML = `<strong>${info.title}</strong><span>${info.detail}</span>`;
+    };
+
+    [endDateIn, endHourIn, endMinIn, startDateIn, startHourIn, startMinIn, prevCheck].forEach((node) => {
+      node?.addEventListener("change", updateRestLive);
+    });
+
+    el.tripsList.appendChild(card);
+  });
+}
+
+/* ==================== LOGICA DATABASE (TRATTORI / RIMORCHI / AUTISTI) ==================== */
 
 function populateTrailerOptions(currentTrailerId = "") {
   if (!el.linkedTrailerSelect) return;
@@ -153,7 +592,6 @@ function populateTrailerOptions(currentTrailerId = "") {
 function populateDriverVehicleOptions(currentVehicleId = "") {
   if (!el.driverVehicleSelect) return;
 
-  // ID dei trattori già assegnati ad ALTRI autisti
   const assignedVehicleIds = new Set(
     state.drivers
       .filter((d) => d.id !== editingId && d.vehicleId)
@@ -333,7 +771,7 @@ el.fleetForm.addEventListener("submit", (e) => {
 
   saveState();
   closeForms();
-  render();
+  renderDatabase();
 });
 
 el.driverForm.addEventListener("submit", (e) => {
@@ -363,7 +801,7 @@ el.driverForm.addEventListener("submit", (e) => {
 
   saveState();
   closeForms();
-  render();
+  renderDatabase();
 });
 
 function deleteVehicleItem(id) {
@@ -380,13 +818,13 @@ function deleteVehicleItem(id) {
     });
   }
   saveState();
-  render();
+  renderDatabase();
 }
 
 function deleteDriverItem(id) {
   state.drivers = state.drivers.filter((d) => d.id !== id);
   saveState();
-  render();
+  renderDatabase();
 }
 
 function getAssignedName(driver) {
@@ -423,7 +861,7 @@ function updateToolbarForTab() {
   if (!el.sortSelect) return;
   if (isDriver) {
     el.sortSelect.innerHTML = `
-      <option value="name_asc">Ordina per nome (A-Z)</option>
+      <option value="name_asc">Ordina per nome assegnato (A-Z)</option>
       <option value="license_asc">Patente: scadenza più vicina</option>
       <option value="cqc_asc">CQC: scadenza più vicina</option>
     `;
@@ -653,7 +1091,7 @@ function renderVehicles(q) {
   });
 }
 
-function render() {
+function renderDatabase() {
   updateCounters();
   const q = el.searchInput.value.trim().toLowerCase();
   if (activeTab === "drivers") {
@@ -663,6 +1101,36 @@ function render() {
   }
 }
 
+/* ==================== EVENTI GLOBALI ==================== */
+
+el.btnSwitchMode.addEventListener("click", () => {
+  switchView(currentView === "trips" ? "database" : "trips");
+});
+
+el.btnPrevDay.addEventListener("click", () => {
+  selectedDate = shiftISO(selectedDate, -1);
+  renderTrips();
+});
+
+el.btnToday.addEventListener("click", () => {
+  selectedDate = getTodayISO();
+  renderTrips();
+});
+
+el.btnNextDay.addEventListener("click", () => {
+  selectedDate = shiftISO(selectedDate, 1);
+  renderTrips();
+});
+
+el.tripDateInput?.addEventListener("change", (e) => {
+  if (e.target.value) {
+    selectedDate = e.target.value;
+    renderTrips();
+  }
+});
+
+el.tripSearchInput.addEventListener("input", renderTrips);
+
 document.querySelectorAll(".tab").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
@@ -670,7 +1138,7 @@ document.querySelectorAll(".tab").forEach((btn) => {
     activeTab = btn.dataset.tab;
     closeForms();
     updateToolbarForTab();
-    render();
+    renderDatabase();
   });
 });
 
@@ -686,15 +1154,15 @@ el.btnToggleForm.addEventListener("click", () => {
 
 el.btnCancelForm.addEventListener("click", closeForms);
 el.btnCancelDriverForm.addEventListener("click", closeForms);
-el.searchInput.addEventListener("input", render);
-if (el.sortSelect) el.sortSelect.addEventListener("change", render);
+el.searchInput.addEventListener("input", renderDatabase);
+if (el.sortSelect) el.sortSelect.addEventListener("change", renderDatabase);
 
 el.btnExport.addEventListener("click", () => {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `flotta-v2-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `flotta-v3-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(url);
 });
@@ -709,10 +1177,13 @@ el.importFile.addEventListener("change", async (e) => {
       state = {
         tractors: parsed.tractors,
         trailers: parsed.trailers,
-        drivers: Array.isArray(parsed.drivers) ? parsed.drivers : []
+        drivers: Array.isArray(parsed.drivers) ? parsed.drivers : [],
+        tripsByDate: parsed.tripsByDate && typeof parsed.tripsByDate === "object" ? parsed.tripsByDate : {},
+        restByDriver: parsed.restByDriver && typeof parsed.restByDriver === "object" ? parsed.restByDriver : {}
       };
       saveState();
-      render();
+      if (currentView === "trips") renderTrips();
+      else renderDatabase();
     } else {
       alert("JSON non valido: mancano i campi tractors/trailers.");
     }
@@ -722,5 +1193,5 @@ el.importFile.addEventListener("change", async (e) => {
   e.target.value = "";
 });
 
-updateToolbarForTab();
-render();
+updateCounters();
+switchView("trips");
