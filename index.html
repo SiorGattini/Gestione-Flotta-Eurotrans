@@ -3,19 +3,25 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Gestione Flotta — Viaggi, Mezzi e Autisti</title>
+  <title>Eurotrans — Gestione Flotta, Viaggi e Compensi</title>
   <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#111827" />
+  <meta name="theme-color" content="#ffffff" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="topbar">
-    <div>
-      <h1 id="mainHeaderTitle">Viaggi &amp; Turni</h1>
-      <p id="mainHeaderSubtitle" class="subtitle">Programmazione giornaliera autisti</p>
+    <div class="topbar-brand">
+      <h1>Gestione Flotta &amp; Viaggi</h1>
+      <p class="subtitle">Operativo giornaliero, compensi mensili e database</p>
     </div>
+
+    <nav class="main-nav" role="tablist">
+      <button class="nav-pill active" data-view="trips" type="button">Viaggi &amp; Ritiri</button>
+      <button class="nav-pill" data-view="monthly" type="button">Compensi &amp; Presenze</button>
+      <button class="nav-pill" data-view="database" type="button">Database Mezzi/Autisti</button>
+    </nav>
+
     <div class="topbar-actions">
-      <button id="btnSwitchMode" class="btn btn-primary" type="button">Database (Mezzi / Autisti)</button>
       <button id="btnExport" class="btn btn-ghost" type="button">Esporta JSON</button>
       <label class="btn btn-ghost" for="importFile">Importa</label>
       <input id="importFile" type="file" accept=".json" hidden />
@@ -23,9 +29,9 @@
   </header>
 
   <main class="container">
-    <!-- ==================== VISTA 1: OPERATIVO GIORNALIERO (VIAGGI & TURNI) ==================== -->
+    <!-- ==================== VISTA 1: VIAGGI & RITIRI GIORNALIERI ==================== -->
     <section id="tripsView">
-      <div class="date-bar card">
+      <div class="sheet-toolbar card">
         <div class="date-nav-group">
           <button id="btnPrevDay" class="btn btn-ghost" type="button">← Ieri</button>
           <button id="btnToday" class="btn btn-ghost" type="button">Oggi</button>
@@ -36,22 +42,153 @@
           <span id="selectedDateLabel" class="date-human-label"></span>
           <input id="tripDateInput" class="input date-input" type="date" aria-label="Seleziona data" />
         </div>
+
+        <div class="quick-actions-group">
+          <button id="btnToggleRestDrawer" class="btn btn-ghost" type="button">Calcolo Pausa Autisti</button>
+          <button id="btnToggleLeaveBar" class="btn btn-ghost" type="button">Ferie del Giorno</button>
+        </div>
       </div>
 
-      <div class="trips-toolbar">
-        <input
-          id="tripSearchInput"
-          class="input search"
-          type="search"
-          placeholder="Filtra autista, targa o destinazione del giorno..."
-        />
-        <span id="tripDayStats" class="day-stats-pill">0 autisti</span>
+      <!-- Barra rapida Ferie del giorno -->
+      <div id="dayLeavePanel" class="card sub-panel hidden">
+        <div class="sub-panel-header">
+          <strong>Autisti in ferie / assenti oggi (cliccando si escludono dalle tendine del giorno):</strong>
+        </div>
+        <div id="dayLeaveChips" class="chips-wrap"></div>
       </div>
 
-      <div id="tripsList" class="trips-list"></div>
+      <!-- Pannello Calcolo Pausa Settimanale (CE 561/2006) -->
+      <div id="weeklyRestPanel" class="card sub-panel hidden">
+        <div class="sub-panel-header">
+          <strong>Calcolo Pausa Settimanale &amp; Recupero (CE 561/2006)</strong>
+          <small class="hint-text">Regolare ≥ 45h · Ridotta 24h–44h45m (con calcolo ore da recuperare)</small>
+        </div>
+        <div id="restCalculatorsList" class="rest-list-grid"></div>
+      </div>
+
+      <!-- TABELLA 1: RITIRI (In rosso/azzurro come sul foglio Excel) -->
+      <div class="excel-block card">
+        <div class="excel-band band-ritiri">
+          <div class="band-title">
+            <span id="ritiriDateBadge" class="band-date"></span>
+            <span>RITIRI (Andata e ritiri giorno successivo)</span>
+          </div>
+          <div class="band-right">
+            <span class="band-total">Totale Ritiri: <strong id="totalRitiriAmount">0,00 €</strong></span>
+            <button id="btnAddRitiro" class="btn btn-sm btn-white" type="button">+ Riga Ritiro</button>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table class="excel-table">
+            <thead>
+              <tr>
+                <th style="width: 150px;">Autista</th>
+                <th style="width: 175px;">Mezzo (modificabile)</th>
+                <th>Ritiro / Fornitori</th>
+                <th style="width: 180px;">Note extra</th>
+                <th style="width: 85px;">Prese</th>
+                <th style="width: 115px;">Viaggio €</th>
+                <th style="width: 115px;">Autista €</th>
+                <th style="width: 72px; text-align:center;">Conf.</th>
+                <th style="width: 44px;"></th>
+              </tr>
+            </thead>
+            <tbody id="ritiriTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TABELLA 2: VIAGGI -->
+      <div class="excel-block card">
+        <div class="excel-band band-viaggi">
+          <div class="band-title">
+            <span id="viaggiDateBadge" class="band-date"></span>
+            <span>VIAGGI</span>
+          </div>
+          <div class="band-right">
+            <span class="band-total">Totale Viaggi: <strong id="totalViaggiAmount">0,00 €</strong></span>
+            <button id="btnAddViaggio" class="btn btn-sm btn-white" type="button">+ Riga Viaggio</button>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table class="excel-table">
+            <thead>
+              <tr>
+                <th style="width: 150px;">Autista</th>
+                <th style="width: 175px;">Mezzo (modificabile)</th>
+                <th>Destinazione / Scarichi</th>
+                <th style="width: 180px;">Note extra</th>
+                <th style="width: 85px;">Scarichi</th>
+                <th style="width: 115px;">Viaggio €</th>
+                <th style="width: 115px;">Autista €</th>
+                <th style="width: 72px; text-align:center;">Conf.</th>
+                <th style="width: 44px;"></th>
+              </tr>
+            </thead>
+            <tbody id="viaggiTableBody"></tbody>
+          </table>
+        </div>
+
+        <div class="grand-total-bar">
+          <span>Riepilogo Giornata:</span>
+          <span>Viaggi + Ritiri: <strong id="grandTotalViaggi">0,00 €</strong></span>
+          <span>Compensi Autisti: <strong id="grandTotalAutisti">0,00 €</strong></span>
+        </div>
+      </div>
     </section>
 
-    <!-- ==================== VISTA 2: DATABASE (TRATTORI / RIMORCHI / AUTISTI) ==================== -->
+    <!-- ==================== VISTA 2: COMPENSI & PRESENZE DEL MESE ==================== -->
+    <section id="monthlyView" class="hidden">
+      <div class="sheet-toolbar card">
+        <div class="month-nav">
+          <label class="inline-label">
+            <span>Mese di riferimento:</span>
+            <input id="monthPickerInput" class="input" type="month" />
+          </label>
+        </div>
+        <div class="hint-text">
+          I totali viaggio/trasferte sono calcolati in automatico dalle righe inserite in <strong>Viaggi &amp; Ritiri</strong>. Clicca sulle celle dei giorni per segnare <strong>F</strong> (Ferie), <strong>104</strong> o <strong>M</strong> (Malattia).
+        </div>
+      </div>
+
+      <div class="monthly-split">
+        <!-- Riepilogo Compensi Mensili per Autista -->
+        <div class="excel-block card">
+          <div class="excel-band band-neutral">
+            <div class="band-title"><span>CONTEGGI COMPENSI &amp; TRASFERTE DEL MESE</span></div>
+          </div>
+          <div class="table-scroll">
+            <table class="excel-table">
+              <thead>
+                <tr>
+                  <th>Autista</th>
+                  <th style="text-align:right;">Viaggi / Ritiri</th>
+                  <th style="text-align:right;">Fatturato Viaggi €</th>
+                  <th style="text-align:right;">Compensi Autista €</th>
+                  <th style="text-align:center;">Giorni F / 104 / M</th>
+                  <th>Note mese</th>
+                </tr>
+              </thead>
+              <tbody id="monthlySummaryBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Griglia Presenze & Ferie 1-31 stile Excel -->
+        <div class="excel-block card">
+          <div class="excel-band band-neutral">
+            <div class="band-title"><span>PRESENZE &amp; FERIE MENSILI (Clicca sulla cella per cambiare)</span></div>
+          </div>
+          <div class="table-scroll">
+            <table id="attendanceMatrixTable" class="excel-table matrix-table"></table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VISTA 3: DATABASE (TRATTORI / RIMORCHI / AUTISTI) ==================== -->
     <section id="databaseView" class="hidden">
       <nav class="tabs" role="tablist">
         <button class="tab active" data-tab="tractors" type="button">
@@ -72,6 +209,13 @@
           type="search"
           placeholder="Cerca per targa, marca, modello o anno..."
         />
+        <select id="statusFilterSelect" class="input sort-select" aria-label="Filtra stato">
+          <option value="all">Tutti gli stati</option>
+          <option value="attivo">Solo Operativi</option>
+          <option value="fermo">Solo Fermi</option>
+          <option value="officina">Solo In officina</option>
+          <option value="noleggio">Solo A noleggio</option>
+        </select>
         <select id="sortSelect" class="input sort-select" aria-label="Ordina per">
           <option value="plate_asc">Ordina per targa (A-Z)</option>
           <option value="year_asc">Età: più vecchi prima</option>
@@ -127,23 +271,31 @@
           </label>
 
           <label class="field">
-            <span>Scadenza revisione</span>
-            <input id="revisionInput" class="input" type="date" />
+            <span>Mese/Anno Revisione</span>
+            <input id="revisionMonthInput" class="input" type="month" />
           </label>
         </div>
 
         <div class="grid-2">
+          <label class="check-inline-box">
+            <input id="revisionBookedInput" type="checkbox" />
+            <span>Revisione già prenotata</span>
+          </label>
+
           <label class="field hidden" id="atpField">
             <span>Scadenza ATP (frigo/isotermico)</span>
             <input id="atpInput" class="input" type="date" />
           </label>
+        </div>
 
+        <div class="grid-2">
           <label class="field">
-            <span>Stato</span>
+            <span>Stato mezzo</span>
             <select id="statusInput" class="input">
               <option value="attivo">Operativo</option>
               <option value="officina">In officina</option>
               <option value="fermo">Fermo</option>
+              <option value="noleggio">A noleggio</option>
             </select>
           </label>
 
@@ -179,7 +331,7 @@
 
           <label class="field">
             <span>Nome assegnato (nickname)</span>
-            <input id="driverNicknameInput" class="input" type="text" placeholder="Es. Ivan (se vuoto usa il nome)" />
+            <input id="driverNicknameInput" class="input" type="text" placeholder="Es. Ionut / Ivan" />
           </label>
         </div>
 
@@ -208,7 +360,7 @@
         </div>
 
         <label class="field">
-          <span>Camion assegnato (solo trattori disponibili)</span>
+          <span>Camion assegnato abituale (solo trattori disponibili)</span>
           <select id="driverVehicleSelect" class="input">
             <option value="">— Nessun camion assegnato —</option>
           </select>
