@@ -712,17 +712,40 @@ function updateDailyTotals() {
   el.grandTotalAutisti.textContent = formatEuro(autistiTotal);
 }
 
-/* ==================== DATABASE TARIFFE ==================== */
+/* ==================== DATABASE TARIFFE (AGGiornato con aggiunta rapida) ==================== */
+
+function quickSaveRateFromRow(name, price = 0, driverPay = 0, zone = "", extraFee = DEFAULT_MULTI_STOP_FEE, type = "both") {
+  const cleanName = String(name || "").trim();
+  if (!cleanName) return null;
+
+  const existingIdx = state.rates.findIndex((r) => r.name.toLowerCase() === cleanName.toLowerCase());
+  const record = {
+    id: existingIdx !== -1 ? state.rates[existingIdx].id : `rt_${Date.now()}`,
+    type,
+    name: cleanName,
+    zone: String(zone || "").trim(),
+    price: parseFloat(price) || 0,
+    driverPay: parseFloat(driverPay) || 0,
+    extraFee: parseFloat(extraFee) || 0
+  };
+
+  if (existingIdx !== -1) state.rates[existingIdx] = record;
+  else state.rates.unshift(record);
+
+  saveState(false);
+  syncRateSuggestionsDatalist();
+  return record;
+}
 
 function renderRatesView() {
   syncRateSuggestionsDatalist();
-  const q = (el.rateSearchInput.value || "").trim().toLowerCase();
+  const q = (el.rateSearchInput?.value || "").trim().toLowerCase();
   const filtered = state.rates.filter((r) =>
     `${r.name} ${r.zone || ""} ${r.type || ""}`.toLowerCase().includes(q)
   );
 
   if (filtered.length === 0) {
-    el.ratesTableBody.innerHTML = `<tr><td colspan="7" class="empty-row-cell">Nessuna tariffa trovata.</td></tr>`;
+    el.ratesTableBody.innerHTML = `<tr><td colspan="7" class="empty-row-cell">Nessuna tariffa trovata. Compila il modulo qui sopra per aggiungerne una.</td></tr>`;
     return;
   }
 
@@ -760,42 +783,25 @@ function renderRatesView() {
   });
 }
 
-el.rateForm.addEventListener("submit", (e) => {
+el.rateForm?.addEventListener("submit", (e) => {
   e.preventDefault();
   const name = el.rateNameInput.value.trim();
   if (!name) return;
 
-  const record = {
-    id: editingRateId || `rt_${Date.now()}`,
-    type: el.rateTypeInput.value,
+  quickSaveRateFromRow(
     name,
-    zone: el.rateZoneInput.value.trim(),
-    price: parseFloat(el.ratePriceInput.value) || 0,
-    driverPay: parseFloat(el.rateDriverPayInput.value) || 0,
-    extraFee: parseFloat(el.rateExtraStopInput.value) || 0
-  };
-
-  if (editingRateId) {
-    const idx = state.rates.findIndex((x) => x.id === editingRateId);
-    if (idx !== -1) state.rates[idx] = record;
-  } else {
-    state.rates.unshift(record);
-  }
+    el.ratePriceInput.value,
+    el.rateDriverPayInput.value,
+    el.rateZoneInput.value,
+    el.rateExtraStopInput.value,
+    el.rateTypeInput.value
+  );
 
   editingRateId = null;
   el.rateForm.reset();
   el.rateExtraStopInput.value = DEFAULT_MULTI_STOP_FEE;
-  saveState(false);
   renderRatesView();
 });
-
-el.btnResetRateForm.addEventListener("click", () => {
-  editingRateId = null;
-  el.rateForm.reset();
-  el.rateExtraStopInput.value = DEFAULT_MULTI_STOP_FEE;
-});
-
-el.rateSearchInput.addEventListener("input", renderRatesView);
 
 /* ==================== CALCOLO PAUSA SETTIMANALE ==================== */
 
