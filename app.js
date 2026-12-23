@@ -360,7 +360,7 @@ function computeRowAutoTotals(row) {
     }
   }
 
-  const autoDriverPay = validStops.reduce((a, b) => a + (Number(b.driverPay) || 0), 0);
+  const autoDriverPay = Math.max(...validStops.map((s) => Number(s.driverPay) || 0));
   return { autoTripPrice, autoDriverPay, ruleLabel };
 }
 
@@ -527,6 +527,7 @@ function renderRowsTable(type, tbodyEl) {
         <div class="multi-stops-stack">${stopsHtml}</div>
         <div class="multi-stops-footer">
           <button type="button" class="mini-link-btn" data-add-stop>+ Tappa</button>
+          <button type="button" class="mini-link-btn mini-save-btn" data-save-rate title="Salva questa combinazione e prezzo nel listino tariffe">Salva in listino</button>
           <label class="mini-check" title="Se attivo calcola base max + supplemento (es. 22 €) per tappe vicine">
             <input type="checkbox" data-nearby-multi ${row.nearbyMulti ? "checked" : ""} />
             <span>Vicini (+</span>
@@ -560,6 +561,33 @@ function renderRowsTable(type, tbodyEl) {
         <button type="button" class="row-del-btn" data-action="delete" title="Elimina riga">✕</button>
       </td>
     `;
+    tr.querySelector("[data-save-rate]").addEventListener("click", () => {
+      const combinedName = row.stopsList
+        .map((s) => String(s.name || "").trim())
+        .filter(Boolean)
+        .join(" + ");
+
+      if (!combinedName) {
+        alert("Scrivi prima almeno una tappa (es. Conad + Pam).");
+        return;
+      }
+
+      const finalPrice = getEffectiveTripPrice(row);
+      const finalPay = getEffectiveDriverPay(row);
+      const firstZone = row.stopsList.find((s) => s.zone)?.zone || "";
+      const rateType = type === "ritiri" ? "ritiro" : "viaggio";
+
+      quickSaveRateFromRow(
+        combinedName,
+        finalPrice,
+        finalPay,
+        firstZone,
+        row.extraFee ?? DEFAULT_MULTI_STOP_FEE,
+        rateType
+      );
+
+      alert(`Salvato in listino: "${combinedName}" — Viaggio ${formatEuro(finalPrice)} · Autista ${formatEuro(finalPay)}`);
+    });
 
     tr.querySelector('[data-col="driverId"]').addEventListener("change", (e) => {
       row.driverId = e.target.value;

@@ -924,3 +924,9 @@ body {
 .rate-search-input {
   max-width: 240px;
 }
+
+.mini-save-btn {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #15803d;
+}
