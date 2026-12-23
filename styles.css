@@ -819,3 +819,108 @@ body {
   padding-top: 6px;
   border-top: 1px solid var(--border-soft);
 }
+
+.multi-stops-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.multi-stop-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stop-name-input {
+  flex: 1;
+  background: #ffffff;
+  border: 1px solid var(--border-soft);
+}
+
+.stop-price-input {
+  width: 78px;
+  text-align: right;
+  background: #ffffff;
+  border: 1px solid var(--border-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.stop-rm-btn {
+  border: 1px solid var(--border);
+  background: #fee2e2;
+  color: #b91c1c;
+  border-radius: 4px;
+  width: 24px;
+  height: 26px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.multi-stops-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+.mini-link-btn {
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mini-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.mini-fee-input {
+  width: 56px;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 0.76rem;
+  text-align: right;
+}
+
+.mini-maps-link {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.rule-hint {
+  font-size: 0.74rem;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+.cell-input.is-manual {
+  background: #fef9c3;
+  border-color: #eab308;
+}
+
+.mini-reset-btn {
+  margin-top: 3px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+}
+
+.rate-search-input {
+  max-width: 240px;
+}

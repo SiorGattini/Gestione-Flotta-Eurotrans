@@ -1,5 +1,6 @@
 const STORAGE_KEY = "sior_fleet_v2";
-const MAX_PDF_BYTES = 1.5 * 1024 * 1024; // ~1.5 MB per file
+const MAX_PDF_BYTES = 1.5 * 1024 * 1024;
+const DEFAULT_MULTI_STOP_FEE = 22;
 
 const BRAND_LOGOS = {
   "DAF": "assets/brands/daf.svg",
@@ -13,6 +14,13 @@ const BRAND_LOGOS = {
   "Altro": "assets/brands/altro.svg",
   "Rimorchio": "assets/brands/rimorchio.svg"
 };
+
+const defaultRates = [
+  { id: "rt_pam", type: "both", name: "Pam Pontedera", zone: "Valdera", price: 639, driverPay: 45, extraFee: 22 },
+  { id: "rt_conad_m", type: "both", name: "Conad Montopoli", zone: "Valdera", price: 639, driverPay: 45, extraFee: 22 },
+  { id: "rt_coop_r", type: "both", name: "Coop Reggio", zone: "Emilia", price: 414, driverPay: 30, extraFee: 22 },
+  { id: "rt_coferasta", type: "ritiro", name: "Coferasta + Salvi", zone: "Veneto", price: 142, driverPay: 15, extraFee: 22 }
+];
 
 const defaultData = {
   tractors: [
@@ -47,30 +55,29 @@ const defaultData = {
     }
   ],
   drivers: [],
-  // V4: righe giornaliere stile Excel { "2026-12-15": { ritiri: [...], viaggi: [...] } }
+  rates: structuredClone(defaultRates),
   dailySheets: {},
-  // Presenze mensili { "2026-12-15": { "d_123": "F" | "104" | "M" } }
   attendanceByDate: {},
-  // Note mensili per autista { "2026-12": { "d_123": "Aggiungi TFR..." } }
   monthlyNotes: {},
-  // Calcolo pausa settimanale CE 561/2006
   restByDriver: {}
 };
 
 let state = loadState();
-let currentView = "trips"; // "trips" | "monthly" | "database"
+let currentView = "trips"; // "trips" | "rates" | "monthly" | "database"
 let activeTab = "tractors";
 let editingId = null;
+let editingRateId = null;
 let pendingPdf = { name: "", data: "" };
 let selectedDate = getTodayISO();
 let selectedMonth = selectedDate.slice(0, 7);
 
 const el = {
-  // Navigazione viste
   tripsView: document.getElementById("tripsView"),
+  ratesView: document.getElementById("ratesView"),
   monthlyView: document.getElementById("monthlyView"),
   databaseView: document.getElementById("databaseView"),
-  // Sezione Viaggi & Ritiri
+  rateSuggestionsList: document.getElementById("rateSuggestionsList"),
+  // Viaggi & Ritiri
   btnPrevDay: document.getElementById("btnPrevDay"),
   btnToday: document.getElementById("btnToday"),
   btnNextDay: document.getElementById("btnNextDay"),
@@ -92,17 +99,27 @@ const el = {
   btnAddViaggio: document.getElementById("btnAddViaggio"),
   ritiriTableBody: document.getElementById("ritiriTableBody"),
   viaggiTableBody: document.getElementById("viaggiTableBody"),
-  // Sezione Compensi & Presenze Mensili
+  // Tariffe
+  rateForm: document.getElementById("rateForm"),
+  rateTypeInput: document.getElementById("rateTypeInput"),
+  rateNameInput: document.getElementById("rateNameInput"),
+  rateZoneInput: document.getElementById("rateZoneInput"),
+  ratePriceInput: document.getElementById("ratePriceInput"),
+  rateDriverPayInput: document.getElementById("rateDriverPayInput"),
+  rateExtraStopInput: document.getElementById("rateExtraStopInput"),
+  btnResetRateForm: document.getElementById("btnResetRateForm"),
+  rateSearchInput: document.getElementById("rateSearchInput"),
+  ratesTableBody: document.getElementById("ratesTableBody"),
+  // Mensile
   monthPickerInput: document.getElementById("monthPickerInput"),
   monthlySummaryBody: document.getElementById("monthlySummaryBody"),
   attendanceMatrixTable: document.getElementById("attendanceMatrixTable"),
-  // Sezione Database
+  // Database
   cardsList: document.getElementById("cardsList"),
   searchInput: document.getElementById("searchInput"),
   statusFilterSelect: document.getElementById("statusFilterSelect"),
   sortSelect: document.getElementById("sortSelect"),
   btnToggleForm: document.getElementById("btnToggleForm"),
-  // Form Mezzi
   btnCancelForm: document.getElementById("btnCancelForm"),
   fleetForm: document.getElementById("fleetForm"),
   formTitle: document.getElementById("formTitle"),
@@ -122,7 +139,6 @@ const el = {
   linkedTrailerSelect: document.getElementById("linkedTrailerSelect"),
   pdfInput: document.getElementById("pdfInput"),
   currentPdfLabel: document.getElementById("currentPdfLabel"),
-  // Form Autisti
   driverForm: document.getElementById("driverForm"),
   driverFormTitle: document.getElementById("driverFormTitle"),
   btnCancelDriverForm: document.getElementById("btnCancelDriverForm"),
@@ -135,7 +151,6 @@ const el = {
   driverVehicleSelect: document.getElementById("driverVehicleSelect"),
   driverPdfInput: document.getElementById("driverPdfInput"),
   driverCurrentPdfLabel: document.getElementById("driverCurrentPdfLabel"),
-  // Contatori e Import/Export
   countTractors: document.getElementById("countTractors"),
   countTrailers: document.getElementById("countTrailers"),
   countDrivers: document.getElementById("countDrivers"),
@@ -169,15 +184,12 @@ function formatDateHumanIT(isoDate) {
 function formatShortBadgeIT(isoDate) {
   const [y, m, d] = isoDate.split("-").map(Number);
   const dt = new Date(y, m - 1, d);
-  const dayNum = String(d).padStart(2, "0");
-  const monthShort = dt.toLocaleDateString("it-IT", { month: "short" });
   const weekday = dt.toLocaleDateString("it-IT", { weekday: "long" });
-  return `${dayNum}-${monthShort} · ${weekday.charAt(0).toUpperCase() + weekday.slice(1)}`;
+  return `${String(d).padStart(2, "0")}-${dt.toLocaleDateString("it-IT", { month: "short" })} · ${weekday.charAt(0).toUpperCase() + weekday.slice(1)}`;
 }
 
 function formatEuro(num) {
-  const n = Number(num) || 0;
-  return n.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+  return (Number(num) || 0).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
 }
 
 function normalizeMonthValue(item) {
@@ -207,6 +219,7 @@ function loadState() {
       tractors,
       trailers,
       drivers: Array.isArray(parsed.drivers) ? parsed.drivers : [],
+      rates: Array.isArray(parsed.rates) && parsed.rates.length ? parsed.rates : structuredClone(defaultRates),
       dailySheets: parsed.dailySheets && typeof parsed.dailySheets === "object" ? parsed.dailySheets : {},
       attendanceByDate: parsed.attendanceByDate && typeof parsed.attendanceByDate === "object" ? parsed.attendanceByDate : {},
       monthlyNotes: parsed.monthlyNotes && typeof parsed.monthlyNotes === "object" ? parsed.monthlyNotes : {},
@@ -232,28 +245,6 @@ function updateCounters() {
   if (el.countDrivers) el.countDrivers.textContent = state.drivers.length;
 }
 
-function switchView(view) {
-  currentView = view;
-  document.querySelectorAll(".nav-pill").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.view === view);
-  });
-
-  el.tripsView.classList.toggle("hidden", view !== "trips");
-  el.monthlyView.classList.toggle("hidden", view !== "monthly");
-  el.databaseView.classList.toggle("hidden", view !== "database");
-
-  if (view === "trips") {
-    renderTripsSheet();
-  } else if (view === "monthly") {
-    selectedMonth = selectedDate.slice(0, 7);
-    renderMonthlyView();
-  } else {
-    closeForms();
-    updateToolbarForTab();
-    renderDatabase();
-  }
-}
-
 function escapeAttr(str) {
   return String(str || "")
     .replace(/&/g, "&amp;")
@@ -267,15 +258,122 @@ function getAssignedName(driver) {
   return driver.fullName.split(/\s+/)[0] || driver.fullName;
 }
 
-/* ==================== SEZIONE 1: VIAGGI & RITIRI STILE EXCEL ==================== */
+function syncRateSuggestionsDatalist() {
+  if (!el.rateSuggestionsList) return;
+  el.rateSuggestionsList.innerHTML = state.rates
+    .map((r) => `<option value="${escapeAttr(r.name)}"></option>`)
+    .join("");
+}
+
+function findRateByName(name) {
+  const clean = String(name || "").trim().toLowerCase();
+  if (!clean) return null;
+  return (
+    state.rates.find((r) => r.name.toLowerCase() === clean) ||
+    state.rates.find((r) => r.name.toLowerCase().includes(clean)) ||
+    null
+  );
+}
+
+function switchView(view) {
+  currentView = view;
+  document.querySelectorAll(".nav-pill").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === view);
+  });
+
+  el.tripsView.classList.toggle("hidden", view !== "trips");
+  el.ratesView.classList.toggle("hidden", view !== "rates");
+  el.monthlyView.classList.toggle("hidden", view !== "monthly");
+  el.databaseView.classList.toggle("hidden", view !== "database");
+
+  syncRateSuggestionsDatalist();
+
+  if (view === "trips") renderTripsSheet();
+  else if (view === "rates") renderRatesView();
+  else if (view === "monthly") {
+    selectedMonth = selectedDate.slice(0, 7);
+    renderMonthlyView();
+  } else {
+    closeForms();
+    updateToolbarForTab();
+    renderDatabase();
+  }
+}
+
+/* ==================== VIAGGI & RITIRI MULTIPLI SU UNA RIGA ==================== */
 
 function getDaySheet(dateISO) {
-  if (!state.dailySheets[dateISO]) {
-    state.dailySheets[dateISO] = { ritiri: [], viaggi: [] };
-  }
+  if (!state.dailySheets[dateISO]) state.dailySheets[dateISO] = { ritiri: [], viaggi: [] };
   if (!Array.isArray(state.dailySheets[dateISO].ritiri)) state.dailySheets[dateISO].ritiri = [];
   if (!Array.isArray(state.dailySheets[dateISO].viaggi)) state.dailySheets[dateISO].viaggi = [];
   return state.dailySheets[dateISO];
+}
+
+function normalizeRowStops(row) {
+  if (!Array.isArray(row.stopsList) || row.stopsList.length === 0) {
+    const legacyName = row.route || "";
+    const matched = findRateByName(legacyName);
+    row.stopsList = [
+      {
+        name: legacyName,
+        price: matched ? Number(matched.price) || 0 : (parseFloat(row.tripPrice) || 0),
+        driverPay: matched ? Number(matched.driverPay) || 0 : (parseFloat(row.driverPay) || 0),
+        zone: matched?.zone || "",
+        extraFee: matched ? (Number(matched.extraFee) || DEFAULT_MULTI_STOP_FEE) : DEFAULT_MULTI_STOP_FEE
+      }
+    ];
+  }
+  if (typeof row.manualPriceOverride !== "boolean") row.manualPriceOverride = false;
+  if (typeof row.manualPayOverride !== "boolean") row.manualPayOverride = false;
+  if (typeof row.nearbyMulti !== "boolean") row.nearbyMulti = true;
+  if (row.extraFee === undefined || row.extraFee === null || row.extraFee === "") {
+    row.extraFee = DEFAULT_MULTI_STOP_FEE;
+  }
+}
+
+function computeRowAutoTotals(row) {
+  normalizeRowStops(row);
+  const validStops = row.stopsList.filter((s) => String(s.name || "").trim() !== "");
+  if (validStops.length === 0) {
+    return {
+      autoTripPrice: parseFloat(row.tripPrice) || 0,
+      autoDriverPay: parseFloat(row.driverPay) || 0,
+      ruleLabel: "Inserisci voce o prezzo"
+    };
+  }
+
+  const prices = validStops.map((s) => Number(s.price) || 0);
+  const maxPrice = Math.max(...prices);
+  const sumPrices = prices.reduce((a, b) => a + b, 0);
+  const extraFee = Number(row.extraFee) || DEFAULT_MULTI_STOP_FEE;
+
+  let autoTripPrice = maxPrice;
+  let ruleLabel = `Base ${formatEuro(maxPrice)}`;
+
+  if (validStops.length > 1) {
+    if (row.nearbyMulti) {
+      autoTripPrice = maxPrice + extraFee;
+      ruleLabel = `Multi vicini: max ${formatEuro(maxPrice)} + ${formatEuro(extraFee)}`;
+    } else {
+      autoTripPrice = sumPrices;
+      ruleLabel = `Somma tratte: ${formatEuro(sumPrices)}`;
+    }
+  }
+
+  const autoDriverPay = validStops.reduce((a, b) => a + (Number(b.driverPay) || 0), 0);
+  return { autoTripPrice, autoDriverPay, ruleLabel };
+}
+
+function getEffectiveTripPrice(row) {
+  normalizeRowStops(row);
+  if (row.manualPriceOverride) return parseFloat(row.tripPrice) || 0;
+  return computeRowAutoTotals(row).autoTripPrice;
+}
+
+function getEffectiveDriverPay(row) {
+  normalizeRowStops(row);
+  if (row.manualPayOverride) return parseFloat(row.driverPay) || 0;
+  return computeRowAutoTotals(row).autoDriverPay;
 }
 
 function getAttendanceCode(dateISO, driverId) {
@@ -284,11 +382,8 @@ function getAttendanceCode(dateISO, driverId) {
 
 function setAttendanceCode(dateISO, driverId, code) {
   if (!state.attendanceByDate[dateISO]) state.attendanceByDate[dateISO] = {};
-  if (!code) {
-    delete state.attendanceByDate[dateISO][driverId];
-  } else {
-    state.attendanceByDate[dateISO][driverId] = code;
-  }
+  if (!code) delete state.attendanceByDate[dateISO][driverId];
+  else state.attendanceByDate[dateISO][driverId] = code;
   saveState(false);
 }
 
@@ -297,17 +392,21 @@ function addSheetRow(type) {
   const sortedDrivers = [...state.drivers].sort((a, b) =>
     getAssignedName(a).localeCompare(getAssignedName(b), "it")
   );
-  // Prende il primo autista non in ferie oggi che non ha ancora una riga in questa sezione
   const usedIds = new Set(sheet[type].map((r) => r.driverId));
-  const candidate = sortedDrivers.find(
-    (d) => getAttendanceCode(selectedDate, d.id) !== "F" && !usedIds.has(d.id)
-  ) || sortedDrivers.find((d) => getAttendanceCode(selectedDate, d.id) !== "F") || null;
+  const candidate =
+    sortedDrivers.find((d) => getAttendanceCode(selectedDate, d.id) !== "F" && !usedIds.has(d.id)) ||
+    sortedDrivers.find((d) => getAttendanceCode(selectedDate, d.id) !== "F") ||
+    null;
 
   sheet[type].push({
     id: `${type === "ritiri" ? "rit" : "via"}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
     driverId: candidate ? candidate.id : "",
     vehicleId: candidate ? (candidate.vehicleId || "") : "",
-    route: "",
+    stopsList: [{ name: "", price: 0, driverPay: 0, zone: "", extraFee: DEFAULT_MULTI_STOP_FEE }],
+    nearbyMulti: true,
+    extraFee: DEFAULT_MULTI_STOP_FEE,
+    manualPriceOverride: false,
+    manualPayOverride: false,
     note: "",
     stops: "1",
     tripPrice: "",
@@ -328,8 +427,7 @@ function renderLeaveChips() {
   }
   el.dayLeaveChips.innerHTML = "";
   sortedDrivers.forEach((d) => {
-    const code = getAttendanceCode(selectedDate, d.id);
-    const isLeave = code === "F";
+    const isLeave = getAttendanceCode(selectedDate, d.id) === "F";
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = `leave-chip ${isLeave ? "active" : ""}`;
@@ -340,6 +438,13 @@ function renderLeaveChips() {
     });
     el.dayLeaveChips.appendChild(chip);
   });
+}
+
+function buildMapsUrlForStops(stopsList) {
+  const names = (stopsList || []).map((s) => String(s.name || "").trim()).filter(Boolean);
+  if (names.length === 0) return "";
+  const query = names.join(" to ");
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(names[names.length - 1])}&waypoints=${encodeURIComponent(names.slice(0, -1).join("|"))}`;
 }
 
 function renderRowsTable(type, tbodyEl) {
@@ -362,86 +467,92 @@ function renderRowsTable(type, tbodyEl) {
 
   tbodyEl.innerHTML = "";
   rows.forEach((row) => {
+    normalizeRowStops(row);
+    const calc = computeRowAutoTotals(row);
+    const shownTripPrice = getEffectiveTripPrice(row);
+    const shownDriverPay = getEffectiveDriverPay(row);
+    const mapsUrl = buildMapsUrlForStops(row.stopsList);
+
     const tr = document.createElement("tr");
     if (type === "ritiri") tr.classList.add("row-ritiro");
     if (row.confirmed) tr.classList.add("row-confirmed");
 
-    // Opzioni autisti (esclude chi è in ferie oggi, a meno che non sia già selezionato su questa riga)
     let driverOpts = `<option value="">— Autista —</option>`;
     sortedDrivers.forEach((d) => {
       const isLeave = getAttendanceCode(selectedDate, d.id) === "F";
       if (isLeave && d.id !== row.driverId) return;
-      driverOpts += `<option value="${d.id}" ${d.id === row.driverId ? "selected" : ""}>${escapeAttr(getAssignedName(d))}${isLeave ? " (FERIE)" : ""}</option>`;
+      driverOpts += `<option value="${d.id}" ${d.id === row.driverId ? "selected" : ""}>${escapeAttr(getAssignedName(d))}</option>`;
     });
 
-    // Opzioni trattori (mostra tutti i trattori così si può cambiare camion al volo in caso di sostituzione)
     let vehicleOpts = `<option value="">— Mezzo —</option>`;
     state.tractors.forEach((t) => {
       const statusTag = t.status !== "attivo" ? ` [${t.status.toUpperCase()}]` : "";
       vehicleOpts += `<option value="${t.id}" ${t.id === row.vehicleId ? "selected" : ""}>${escapeAttr(t.plate)} · ${escapeAttr(t.brand || "")}${statusTag}</option>`;
     });
 
+    const stopsHtml = row.stopsList
+      .map(
+        (stop, idx) => `
+        <div class="multi-stop-item">
+          <input
+            type="text"
+            list="rateSuggestionsList"
+            class="cell-input stop-name-input ${type === "ritiri" ? "text-ritiro" : ""}"
+            data-stop-name="${idx}"
+            placeholder="${idx === 0 ? "Scrivi o scegli (es. Pam Pontedera)..." : "Aggiungi tappa (es. Conad Montopoli)..."}"
+            value="${escapeAttr(stop.name)}"
+          />
+          <input
+            type="number"
+            step="0.01"
+            class="cell-input stop-price-input"
+            data-stop-price="${idx}"
+            title="Tariffa singola voce (€)"
+            placeholder="€"
+            value="${stop.price ? escapeAttr(stop.price) : ""}"
+          />
+          ${row.stopsList.length > 1
+            ? `<button type="button" class="stop-rm-btn" data-rm-stop="${idx}" title="Rimuovi tappa">−</button>`
+            : ""
+          }
+        </div>
+      `
+      )
+      .join("");
+
     tr.innerHTML = `
+      <td><select class="cell-select" data-col="driverId">${driverOpts}</select></td>
+      <td><select class="cell-select cell-plate" data-col="vehicleId">${vehicleOpts}</select></td>
       <td>
-        <select class="cell-select" data-col="driverId">${driverOpts}</select>
+        <div class="multi-stops-stack">${stopsHtml}</div>
+        <div class="multi-stops-footer">
+          <button type="button" class="mini-link-btn" data-add-stop>+ Tappa</button>
+          <label class="mini-check" title="Se attivo calcola base max + supplemento (es. 22 €) per tappe vicine">
+            <input type="checkbox" data-nearby-multi ${row.nearbyMulti ? "checked" : ""} />
+            <span>Vicini (+</span>
+            <input type="number" step="0.01" class="mini-fee-input" data-extra-fee value="${escapeAttr(row.extraFee)}" />
+            <span>€)</span>
+          </label>
+          ${mapsUrl ? `<a class="mini-maps-link" href="${mapsUrl}" target="_blank" rel="noopener">Maps</a>` : ""}
+        </div>
+        <div class="rule-hint">${escapeAttr(calc.ruleLabel)}</div>
       </td>
       <td>
-        <select class="cell-select cell-plate" data-col="vehicleId">${vehicleOpts}</select>
+        <input type="text" class="cell-input cell-note-red" data-col="note" placeholder="Note extra..." value="${escapeAttr(row.note)}" />
       </td>
       <td>
-        <input
-          type="text"
-          class="cell-input ${type === "ritiri" ? "text-ritiro" : ""}"
-          data-col="route"
-          placeholder="${type === "ritiri" ? "Es. Coferasta + Salvi..." : "Es. Pam Pontedera + Conad..."}"
-          value="${escapeAttr(row.route)}"
-        />
+        <input type="text" class="cell-input cell-center" data-col="stops" value="${escapeAttr(row.stops || String(row.stopsList.length))}" />
       </td>
       <td>
-        <input
-          type="text"
-          class="cell-input cell-note-red"
-          data-col="note"
-          placeholder="Note extra..."
-          value="${escapeAttr(row.note)}"
-        />
+        <input type="number" step="0.01" class="cell-input cell-num ${row.manualPriceOverride ? "is-manual" : ""}" data-col="tripPrice" value="${shownTripPrice ? shownTripPrice : ""}" placeholder="0,00" />
+        ${row.manualPriceOverride ? `<button type="button" class="mini-reset-btn" data-reset-price title="Torna a calcolo automatico">Auto</button>` : ""}
       </td>
       <td>
-        <input
-          type="text"
-          class="cell-input cell-center"
-          data-col="stops"
-          placeholder="1"
-          value="${escapeAttr(row.stops)}"
-        />
-      </td>
-      <td>
-        <input
-          type="number"
-          step="0.01"
-          class="cell-input cell-num"
-          data-col="tripPrice"
-          placeholder="0,00"
-          value="${escapeAttr(row.tripPrice)}"
-        />
-      </td>
-      <td>
-        <input
-          type="number"
-          step="0.01"
-          class="cell-input cell-num"
-          data-col="driverPay"
-          placeholder="0,00"
-          value="${escapeAttr(row.driverPay)}"
-        />
+        <input type="number" step="0.01" class="cell-input cell-num ${row.manualPayOverride ? "is-manual" : ""}" data-col="driverPay" value="${shownDriverPay ? shownDriverPay : ""}" placeholder="0,00" />
+        ${row.manualPayOverride ? `<button type="button" class="mini-reset-btn" data-reset-pay title="Torna a calcolo automatico">Auto</button>` : ""}
       </td>
       <td style="text-align:center;">
-        <button
-          type="button"
-          class="ok-toggle-btn ${row.confirmed ? "is-ok" : ""}"
-          data-action="toggle-ok"
-          title="Segna se confermato con l'autista"
-        >
+        <button type="button" class="ok-toggle-btn ${row.confirmed ? "is-ok" : ""}" data-action="toggle-ok">
           ${row.confirmed ? "OK" : "—"}
         </button>
       </td>
@@ -450,40 +561,132 @@ function renderRowsTable(type, tbodyEl) {
       </td>
     `;
 
-    // Cambio autista -> aggiorna in automatico anche il suo camion di default
     tr.querySelector('[data-col="driverId"]').addEventListener("change", (e) => {
       row.driverId = e.target.value;
       const drv = state.drivers.find((d) => d.id === row.driverId);
-      if (drv && drv.vehicleId) {
-        row.vehicleId = drv.vehicleId;
-      }
+      if (drv && drv.vehicleId) row.vehicleId = drv.vehicleId;
       saveState(false);
       renderTripsSheet();
     });
 
-    // Cambio mezzo manuale
     tr.querySelector('[data-col="vehicleId"]').addEventListener("change", (e) => {
       row.vehicleId = e.target.value;
       saveState(false);
     });
 
-    // Campi testo e numeri
-    ["route", "note", "stops", "tripPrice", "driverPay"].forEach((col) => {
-      tr.querySelector(`[data-col="${col}"]`).addEventListener("input", (e) => {
-        row[col] = e.target.value;
+    // Autocompletamento / lookup tariffe su ogni tappa
+    tr.querySelectorAll("[data-stop-name]").forEach((inp) => {
+      const idx = Number(inp.dataset.stopName);
+      const applyMatch = () => {
+        const val = inp.value;
+        row.stopsList[idx].name = val;
+        const matched = findRateByName(val);
+        if (matched && matched.name.toLowerCase() === val.trim().toLowerCase()) {
+          row.stopsList[idx].price = Number(matched.price) || 0;
+          row.stopsList[idx].driverPay = Number(matched.driverPay) || 0;
+          row.stopsList[idx].zone = matched.zone || "";
+          row.extraFee = Number(matched.extraFee) || DEFAULT_MULTI_STOP_FEE;
+          row.manualPriceOverride = false;
+          row.manualPayOverride = false;
+          saveState(false);
+          renderTripsSheet();
+        } else {
+          saveState(false);
+        }
+      };
+      inp.addEventListener("change", applyMatch);
+      inp.addEventListener("input", () => {
+        row.stopsList[idx].name = inp.value;
         saveState(false);
-        updateDailyTotals();
       });
     });
 
-    // Toggle OK
+    tr.querySelectorAll("[data-stop-price]").forEach((inp) => {
+      const idx = Number(inp.dataset.stopPrice);
+      inp.addEventListener("input", () => {
+        row.stopsList[idx].price = parseFloat(inp.value) || 0;
+        row.manualPriceOverride = false;
+        saveState(false);
+        renderTripsSheet();
+      });
+    });
+
+    tr.querySelector("[data-add-stop]").addEventListener("click", () => {
+      row.stopsList.push({ name: "", price: 0, driverPay: 0, zone: "", extraFee: row.extraFee || DEFAULT_MULTI_STOP_FEE });
+      row.stops = String(row.stopsList.length);
+      saveState(false);
+      renderTripsSheet();
+    });
+
+    tr.querySelectorAll("[data-rm-stop]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.rmStop);
+        row.stopsList.splice(idx, 1);
+        row.stops = String(row.stopsList.length);
+        saveState(false);
+        renderTripsSheet();
+      });
+    });
+
+    tr.querySelector("[data-nearby-multi]").addEventListener("change", (e) => {
+      row.nearbyMulti = e.target.checked;
+      row.manualPriceOverride = false;
+      saveState(false);
+      renderTripsSheet();
+    });
+
+    tr.querySelector("[data-extra-fee]").addEventListener("change", (e) => {
+      row.extraFee = parseFloat(e.target.value) || 0;
+      row.manualPriceOverride = false;
+      saveState(false);
+      renderTripsSheet();
+    });
+
+    tr.querySelector('[data-col="note"]').addEventListener("input", (e) => {
+      row.note = e.target.value;
+      saveState(false);
+    });
+
+    tr.querySelector('[data-col="stops"]').addEventListener("input", (e) => {
+      row.stops = e.target.value;
+      saveState(false);
+    });
+
+    // Sovrascrittura manuale prezzo viaggio / compenso autista
+    tr.querySelector('[data-col="tripPrice"]').addEventListener("input", (e) => {
+      row.tripPrice = e.target.value;
+      row.manualPriceOverride = true;
+      saveState(false);
+      updateDailyTotals();
+    });
+
+    tr.querySelector('[data-col="driverPay"]').addEventListener("input", (e) => {
+      row.driverPay = e.target.value;
+      row.manualPayOverride = true;
+      saveState(false);
+      updateDailyTotals();
+    });
+
+    tr.querySelector("[data-reset-price]")?.addEventListener("click", () => {
+      row.manualPriceOverride = false;
+      row.tripPrice = "";
+      saveState(false);
+      renderTripsSheet();
+    });
+
+    tr.querySelector("[data-reset-pay]")?.addEventListener("click", () => {
+      row.manualPayOverride = false;
+      row.driverPay = "";
+      saveState(false);
+      renderTripsSheet();
+    });
+
     tr.querySelector('[data-action="toggle-ok"]').addEventListener("click", () => {
       row.confirmed = !row.confirmed;
       saveState(false);
       renderTripsSheet();
     });
 
-    // Elimina riga
     tr.querySelector('[data-action="delete"]').addEventListener("click", () => {
       sheet[type] = sheet[type].filter((r) => r.id !== row.id);
       saveState(false);
@@ -496,8 +699,8 @@ function renderRowsTable(type, tbodyEl) {
 
 function updateDailyTotals() {
   const sheet = getDaySheet(selectedDate);
-  const sumTrip = (arr) => arr.reduce((acc, r) => acc + (parseFloat(r.tripPrice) || 0), 0);
-  const sumPay = (arr) => arr.reduce((acc, r) => acc + (parseFloat(r.driverPay) || 0), 0);
+  const sumTrip = (arr) => arr.reduce((acc, r) => acc + getEffectiveTripPrice(r), 0);
+  const sumPay = (arr) => arr.reduce((acc, r) => acc + getEffectiveDriverPay(r), 0);
 
   const ritiriTotal = sumTrip(sheet.ritiri);
   const viaggiTotal = sumTrip(sheet.viaggi);
@@ -509,12 +712,95 @@ function updateDailyTotals() {
   el.grandTotalAutisti.textContent = formatEuro(autistiTotal);
 }
 
-/* ==================== CALCOLO PAUSA SETTIMANALE (24H + 15 MIN) ==================== */
+/* ==================== DATABASE TARIFFE ==================== */
+
+function renderRatesView() {
+  syncRateSuggestionsDatalist();
+  const q = (el.rateSearchInput.value || "").trim().toLowerCase();
+  const filtered = state.rates.filter((r) =>
+    `${r.name} ${r.zone || ""} ${r.type || ""}`.toLowerCase().includes(q)
+  );
+
+  if (filtered.length === 0) {
+    el.ratesTableBody.innerHTML = `<tr><td colspan="7" class="empty-row-cell">Nessuna tariffa trovata.</td></tr>`;
+    return;
+  }
+
+  el.ratesTableBody.innerHTML = "";
+  filtered.forEach((r) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${escapeAttr(r.type || "both")}</td>
+      <td><strong>${escapeAttr(r.name)}</strong></td>
+      <td>${escapeAttr(r.zone || "—")}</td>
+      <td style="text-align:right; font-weight:700;">${formatEuro(r.price)}</td>
+      <td style="text-align:right;">${formatEuro(r.driverPay)}</td>
+      <td style="text-align:right;">${formatEuro(r.extraFee ?? DEFAULT_MULTI_STOP_FEE)}</td>
+      <td style="text-align:center;">
+        <button type="button" class="btn btn-sm btn-ghost" data-edit-rate="${r.id}">Mod.</button>
+        <button type="button" class="row-del-btn" data-del-rate="${r.id}">✕</button>
+      </td>
+    `;
+    tr.querySelector("[data-edit-rate]").addEventListener("click", () => {
+      editingRateId = r.id;
+      el.rateTypeInput.value = r.type || "both";
+      el.rateNameInput.value = r.name;
+      el.rateZoneInput.value = r.zone || "";
+      el.ratePriceInput.value = r.price;
+      el.rateDriverPayInput.value = r.driverPay || "";
+      el.rateExtraStopInput.value = r.extraFee ?? DEFAULT_MULTI_STOP_FEE;
+      el.rateNameInput.focus();
+    });
+    tr.querySelector("[data-del-rate]").addEventListener("click", () => {
+      state.rates = state.rates.filter((x) => x.id !== r.id);
+      saveState(false);
+      renderRatesView();
+    });
+    el.ratesTableBody.appendChild(tr);
+  });
+}
+
+el.rateForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = el.rateNameInput.value.trim();
+  if (!name) return;
+
+  const record = {
+    id: editingRateId || `rt_${Date.now()}`,
+    type: el.rateTypeInput.value,
+    name,
+    zone: el.rateZoneInput.value.trim(),
+    price: parseFloat(el.ratePriceInput.value) || 0,
+    driverPay: parseFloat(el.rateDriverPayInput.value) || 0,
+    extraFee: parseFloat(el.rateExtraStopInput.value) || 0
+  };
+
+  if (editingRateId) {
+    const idx = state.rates.findIndex((x) => x.id === editingRateId);
+    if (idx !== -1) state.rates[idx] = record;
+  } else {
+    state.rates.unshift(record);
+  }
+
+  editingRateId = null;
+  el.rateForm.reset();
+  el.rateExtraStopInput.value = DEFAULT_MULTI_STOP_FEE;
+  saveState(false);
+  renderRatesView();
+});
+
+el.btnResetRateForm.addEventListener("click", () => {
+  editingRateId = null;
+  el.rateForm.reset();
+  el.rateExtraStopInput.value = DEFAULT_MULTI_STOP_FEE;
+});
+
+el.rateSearchInput.addEventListener("input", renderRatesView);
+
+/* ==================== CALCOLO PAUSA SETTIMANALE ==================== */
 
 function getDriverRestRecord(driverId) {
-  if (!state.restByDriver[driverId]) {
-    state.restByDriver[driverId] = { endTurn: "", startTurn: "", prevReduced: false };
-  }
+  if (!state.restByDriver[driverId]) state.restByDriver[driverId] = { endTurn: "", startTurn: "", prevReduced: false };
   return state.restByDriver[driverId];
 }
 
@@ -523,8 +809,7 @@ function splitIsoDateTime(isoVal) {
   const [datePart, timePart] = isoVal.split("T");
   const [rawH = "18", rawM = "00"] = timePart.split(":");
   const h = String(Math.min(23, Math.max(0, Number(rawH) || 0))).padStart(2, "0");
-  const mNum = Number(rawM) || 0;
-  const snappedM = ["00", "15", "30", "45"][Math.round(mNum / 15) % 4];
+  const snappedM = ["00", "15", "30", "45"][Math.round((Number(rawM) || 0) / 15) % 4];
   return { date: datePart, hour: h, minute: snappedM };
 }
 
@@ -547,28 +832,19 @@ function calculateWeeklyRest(restRec) {
   if (!restRec.endTurn || !restRec.startTurn) {
     return { statusClass: "rest-neutral", text: "Inserisci fine e inizio turno settimanale" };
   }
-  const endMs = new Date(restRec.endTurn).getTime();
-  const startMs = new Date(restRec.startTurn).getTime();
-  const diffMin = Math.round((startMs - endMs) / 60000);
+  const diffMin = Math.round((new Date(restRec.startTurn).getTime() - new Date(restRec.endTurn).getTime()) / 60000);
   if (Number.isNaN(diffMin) || diffMin <= 0) {
-    return { statusClass: "rest-bad", text: "Orari non validi (ripartenza prima della fine)" };
+    return { statusClass: "rest-bad", text: "Orari non validi" };
   }
-  const hours = Math.floor(diffMin / 60);
-  const mins = diffMin % 60;
-  const dur = `${hours}h ${String(mins).padStart(2, "0")}m`;
-
-  if (diffMin >= 45 * 60) {
-    return { statusClass: "rest-ok", text: `${dur} — Riposo Regolare OK (nessun recupero)` };
-  }
+  const dur = `${Math.floor(diffMin / 60)}h ${String(diffMin % 60).padStart(2, "0")}m`;
+  if (diffMin >= 45 * 60) return { statusClass: "rest-ok", text: `${dur} — Riposo Regolare OK` };
   if (diffMin >= 24 * 60) {
     const missing = 45 * 60 - diffMin;
     const recStr = `${Math.floor(missing / 60)}h ${String(missing % 60).padStart(2, "0")}m`;
-    if (restRec.prevReduced) {
-      return { statusClass: "rest-bad", text: `${dur} — ERRORE: 2° ridotto di fila! (Mancano ${recStr})` };
-    }
-    return { statusClass: "rest-warn", text: `${dur} — Riposo Ridotto · Recupero da fare: ${recStr}` };
+    if (restRec.prevReduced) return { statusClass: "rest-bad", text: `${dur} — 2° ridotto di fila! (${recStr})` };
+    return { statusClass: "rest-warn", text: `${dur} — Ridotto · Recupero: ${recStr}` };
   }
-  return { statusClass: "rest-bad", text: `${dur} — Riposo Insufficiente (< 24h)` };
+  return { statusClass: "rest-bad", text: `${dur} — Insufficiente (< 24h)` };
 }
 
 function renderRestCalculators() {
@@ -579,7 +855,6 @@ function renderRestCalculators() {
     el.restCalculatorsList.innerHTML = `<span class="hint-text">Aggiungi prima gli autisti nel database.</span>`;
     return;
   }
-
   el.restCalculatorsList.innerHTML = "";
   sortedDrivers.forEach((driver) => {
     const r = getDriverRestRecord(driver.id);
@@ -633,6 +908,7 @@ function renderRestCalculators() {
 }
 
 function renderTripsSheet() {
+  syncRateSuggestionsDatalist();
   el.tripDateInput.value = selectedDate;
   el.selectedDateLabel.textContent = formatDateHumanIT(selectedDate);
   const shortBadge = formatShortBadgeIT(selectedDate);
@@ -646,18 +922,16 @@ function renderTripsSheet() {
   updateDailyTotals();
 }
 
-/* ==================== SEZIONE 2: COMPENSI & PRESENZE DEL MESE ==================== */
+/* ==================== COMPENSI & PRESENZE DEL MESE ==================== */
 
 function renderMonthlyView() {
   el.monthPickerInput.value = selectedMonth;
   const [yearNum, monthNum] = selectedMonth.split("-").map(Number);
   const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
-
   const sortedDrivers = [...state.drivers].sort((a, b) =>
     getAssignedName(a).localeCompare(getAssignedName(b), "it")
   );
 
-  // Calcola totali mensili dalle schede giornaliere
   const statsByDriver = {};
   sortedDrivers.forEach((d) => {
     statsByDriver[d.id] = { count: 0, tripSum: 0, paySum: 0, fCount: 0, c104Count: 0, mCount: 0 };
@@ -668,8 +942,8 @@ function renderMonthlyView() {
     [...(sheet.ritiri || []), ...(sheet.viaggi || [])].forEach((row) => {
       if (row.driverId && statsByDriver[row.driverId]) {
         statsByDriver[row.driverId].count += 1;
-        statsByDriver[row.driverId].tripSum += parseFloat(row.tripPrice) || 0;
-        statsByDriver[row.driverId].paySum += parseFloat(row.driverPay) || 0;
+        statsByDriver[row.driverId].tripSum += getEffectiveTripPrice(row);
+        statsByDriver[row.driverId].paySum += getEffectiveDriverPay(row);
       }
     });
   });
@@ -684,7 +958,6 @@ function renderMonthlyView() {
     });
   }
 
-  // 1) Tabella Riepilogo Compensi
   if (sortedDrivers.length === 0) {
     el.monthlySummaryBody.innerHTML = `<tr><td colspan="6" class="empty-row-cell">Nessun autista nel database.</td></tr>`;
   } else {
@@ -709,9 +982,7 @@ function renderMonthlyView() {
           <span class="att-pill pill-104">104: ${st.c104Count}</span>
           <span class="att-pill pill-m">M: ${st.mCount}</span>
         </td>
-        <td>
-          <input type="text" class="cell-input" data-mnote="${d.id}" placeholder="Es. Aggiungi TFR, note busta..." value="${escapeAttr(noteVal)}" />
-        </td>
+        <td><input type="text" class="cell-input" data-mnote="${d.id}" placeholder="Note mese..." value="${escapeAttr(noteVal)}" /></td>
       `;
       tr.querySelector(`[data-mnote="${d.id}"]`).addEventListener("input", (e) => {
         if (!state.monthlyNotes[selectedMonth]) state.monthlyNotes[selectedMonth] = {};
@@ -733,7 +1004,6 @@ function renderMonthlyView() {
     el.monthlySummaryBody.appendChild(totRow);
   }
 
-  // 2) Griglia Presenze 1..31 stile Excel
   const weekdayLetters = ["D", "L", "M", "M", "G", "V", "S"];
   let headTop = `<tr><th rowspan="2" class="sticky-col">Autista</th>`;
   let headBottom = `<tr>`;
@@ -759,50 +1029,41 @@ function renderMonthlyView() {
   });
 
   el.attendanceMatrixTable.innerHTML = `<thead>${headTop}${headBottom}</thead><tbody>${bodyHtml}</tbody>`;
-
-  // Ciclo clic cella: "" -> "F" -> "104" -> "M" -> ""
   const cycle = ["", "F", "104", "M"];
   el.attendanceMatrixTable.querySelectorAll(".matrix-cell").forEach((cell) => {
     cell.addEventListener("click", () => {
       const dISO = cell.dataset.mdate;
       const dId = cell.dataset.mdriver;
-      const cur = getAttendanceCode(dISO, dId);
-      const next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
+      const next = cycle[(cycle.indexOf(getAttendanceCode(dISO, dId)) + 1) % cycle.length];
       setAttendanceCode(dISO, dId, next);
       renderMonthlyView();
     });
   });
 }
 
-/* ==================== SEZIONE 3: DATABASE (TRATTORI / RIMORCHI / AUTISTI) ==================== */
+/* ==================== DATABASE (TRATTORI / RIMORCHI / AUTISTI) ==================== */
 
 function populateTrailerOptions(currentTrailerId = "") {
-  if (!el.linkedTrailerSelect) return;
-  const usedTrailerIds = new Set(
-    state.tractors.filter((t) => t.id !== editingId && t.trailerId).map((t) => t.trailerId)
-  );
+  const used = new Set(state.tractors.filter((t) => t.id !== editingId && t.trailerId).map((t) => t.trailerId));
   el.linkedTrailerSelect.innerHTML = `<option value="">— Nessun rimorchio —</option>`;
   state.trailers.forEach((tr) => {
-    if (usedTrailerIds.has(tr.id) && tr.id !== currentTrailerId) return;
+    if (used.has(tr.id) && tr.id !== currentTrailerId) return;
     const opt = document.createElement("option");
     opt.value = tr.id;
-    opt.textContent = `${tr.plate} — ${tr.brand || "Rimorchio"}${tr.model ? ` (${tr.model})` : ""}`;
+    opt.textContent = `${tr.plate} — ${tr.brand || "Rimorchio"}`;
     if (tr.id === currentTrailerId) opt.selected = true;
     el.linkedTrailerSelect.appendChild(opt);
   });
 }
 
 function populateDriverVehicleOptions(currentVehicleId = "") {
-  if (!el.driverVehicleSelect) return;
-  const assignedVehicleIds = new Set(
-    state.drivers.filter((d) => d.id !== editingId && d.vehicleId).map((d) => d.vehicleId)
-  );
+  const assigned = new Set(state.drivers.filter((d) => d.id !== editingId && d.vehicleId).map((d) => d.vehicleId));
   el.driverVehicleSelect.innerHTML = `<option value="">— Nessun camion assegnato —</option>`;
   state.tractors.forEach((tr) => {
-    if (assignedVehicleIds.has(tr.id) && tr.id !== currentVehicleId) return;
+    if (assigned.has(tr.id) && tr.id !== currentVehicleId) return;
     const opt = document.createElement("option");
     opt.value = tr.id;
-    opt.textContent = `${tr.brand || "Trattore"} ${tr.model || ""} · ${tr.plate}`.replace(/\s+/g, " ").trim();
+    opt.textContent = `${tr.brand || "Trattore"} ${tr.model || ""} · ${tr.plate}`.trim();
     if (tr.id === currentVehicleId) opt.selected = true;
     el.driverVehicleSelect.appendChild(opt);
   });
@@ -811,11 +1072,7 @@ function populateDriverVehicleOptions(currentVehicleId = "") {
 function openVehicleForm(item = null) {
   editingId = item ? item.id : null;
   const isTractor = activeTab === "tractors";
-
-  el.formTitle.textContent = item
-    ? `Modifica ${isTractor ? "trattore" : "rimorchio"}`
-    : `Nuovo ${isTractor ? "trattore" : "rimorchio"}`;
-
+  el.formTitle.textContent = item ? `Modifica ${isTractor ? "trattore" : "rimorchio"}` : `Nuovo ${isTractor ? "trattore" : "rimorchio"}`;
   el.brandSelectField.classList.toggle("hidden", !isTractor);
   el.brandTextField.classList.toggle("hidden", isTractor);
   el.linkedTrailerField.classList.toggle("hidden", !isTractor);
@@ -840,9 +1097,7 @@ function openVehicleForm(item = null) {
 
   pendingPdf = { name: item?.pdfName || "", data: item?.pdfData || "" };
   el.pdfInput.value = "";
-  el.currentPdfLabel.textContent = pendingPdf.name
-    ? `Allegato attuale: ${pendingPdf.name}`
-    : "Nessun PDF allegato";
+  el.currentPdfLabel.textContent = pendingPdf.name ? `Allegato attuale: ${pendingPdf.name}` : "Nessun PDF allegato";
 
   el.driverForm.classList.add("hidden");
   el.fleetForm.classList.remove("hidden");
@@ -852,21 +1107,17 @@ function openVehicleForm(item = null) {
 function openDriverForm(driver = null) {
   editingId = driver ? driver.id : null;
   el.driverFormTitle.textContent = driver ? "Modifica autista" : "Nuovo autista";
-
   el.driverFullNameInput.value = driver?.fullName || "";
   el.driverNicknameInput.value = driver?.nickname || "";
   el.driverPhoneInput.value = driver?.phone || "";
   el.driverNationalityInput.value = driver?.nationality || "";
   el.driverLicenseExpiryInput.value = driver?.licenseExpiry || "";
   el.driverCqcExpiryInput.value = driver?.cqcExpiry || "";
-
   populateDriverVehicleOptions(driver?.vehicleId || "");
 
   pendingPdf = { name: driver?.pdfName || "", data: driver?.pdfData || "" };
   el.driverPdfInput.value = "";
-  el.driverCurrentPdfLabel.textContent = pendingPdf.name
-    ? `Allegato attuale: ${pendingPdf.name}`
-    : "Nessun PDF allegato";
+  el.driverCurrentPdfLabel.textContent = pendingPdf.name ? `Allegato attuale: ${pendingPdf.name}` : "Nessun PDF allegato";
 
   el.fleetForm.classList.add("hidden");
   el.driverForm.classList.remove("hidden");
@@ -880,18 +1131,11 @@ function closeForms() {
   el.driverForm.classList.add("hidden");
   el.fleetForm.reset();
   el.driverForm.reset();
-  el.currentPdfLabel.textContent = "Nessun PDF allegato";
-  el.driverCurrentPdfLabel.textContent = "Nessun PDF allegato";
 }
 
 function handlePdfChange(e, labelEl) {
   const file = e.target.files?.[0];
   if (!file) return;
-  if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
-    alert("Seleziona un file in formato PDF.");
-    e.target.value = "";
-    return;
-  }
   if (file.size > MAX_PDF_BYTES) {
     alert("PDF troppo grande (consigliato sotto 1,5 MB).");
     e.target.value = "";
@@ -912,7 +1156,6 @@ el.fleetForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const plate = el.plateInput.value.trim().toUpperCase();
   if (!plate) return;
-
   const isTractor = activeTab === "tractors";
   const record = {
     id: editingId || `${isTractor ? "t" : "r"}_${Date.now()}`,
@@ -927,18 +1170,13 @@ el.fleetForm.addEventListener("submit", (e) => {
     pdfName: pendingPdf.name || "",
     pdfData: pendingPdf.data || ""
   };
-
-  if (isTractor) {
-    record.trailerId = el.linkedTrailerSelect.value || "";
-  }
+  if (isTractor) record.trailerId = el.linkedTrailerSelect.value || "";
 
   const list = isTractor ? state.tractors : state.trailers;
   if (editingId) {
     const idx = list.findIndex((x) => x.id === editingId);
     if (idx !== -1) list[idx] = record;
-  } else {
-    list.unshift(record);
-  }
+  } else list.unshift(record);
 
   saveState();
   closeForms();
@@ -949,7 +1187,6 @@ el.driverForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const fullName = el.driverFullNameInput.value.trim();
   if (!fullName) return;
-
   const record = {
     id: editingId || `d_${Date.now()}`,
     fullName,
@@ -962,41 +1199,15 @@ el.driverForm.addEventListener("submit", (e) => {
     pdfName: pendingPdf.name || "",
     pdfData: pendingPdf.data || ""
   };
-
   if (editingId) {
     const idx = state.drivers.findIndex((d) => d.id === editingId);
     if (idx !== -1) state.drivers[idx] = record;
-  } else {
-    state.drivers.unshift(record);
-  }
+  } else state.drivers.unshift(record);
 
   saveState();
   closeForms();
   renderDatabase();
 });
-
-function deleteVehicleItem(id) {
-  const isTractor = activeTab === "tractors";
-  if (isTractor) {
-    state.tractors = state.tractors.filter((x) => x.id !== id);
-    state.drivers.forEach((d) => {
-      if (d.vehicleId === id) d.vehicleId = "";
-    });
-  } else {
-    state.trailers = state.trailers.filter((x) => x.id !== id);
-    state.tractors.forEach((t) => {
-      if (t.trailerId === id) t.trailerId = "";
-    });
-  }
-  saveState();
-  renderDatabase();
-}
-
-function deleteDriverItem(id) {
-  state.drivers = state.drivers.filter((d) => d.id !== id);
-  saveState();
-  renderDatabase();
-}
 
 function formatMonthIT(ym) {
   if (!ym || !ym.includes("-")) return "—";
@@ -1010,10 +1221,7 @@ function getMonthDeadlineMeta(ym) {
   if (!ym || !ym.includes("-")) return { text: "", level: "" };
   const [y, m] = ym.split("-").map(Number);
   const now = new Date();
-  const curYM = now.getFullYear() * 12 + now.getMonth();
-  const targetYM = y * 12 + (m - 1);
-  const diffMonths = targetYM - curYM;
-
+  const diffMonths = now.getFullYear() * 12 + now.getMonth() - (y * 12 + (m - 1)) * -1;
   if (diffMonths < 0) return { text: " (SCADUTA)", level: "expired" };
   if (diffMonths <= 1) return { text: " (IN SCADENZA)", level: "soon" };
   return { text: "", level: "" };
@@ -1022,17 +1230,15 @@ function getMonthDeadlineMeta(ym) {
 function formatDateIT(isoDate) {
   if (!isoDate) return "—";
   const parts = isoDate.split("-");
-  if (parts.length !== 3) return isoDate;
-  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : isoDate;
 }
 
 function getDeadlineMeta(isoDate) {
   if (!isoDate) return { text: "", level: "" };
   const target = new Date(`${isoDate}T00:00:00`);
-  if (Number.isNaN(target.getTime())) return { text: "", level: "" };
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const diffDays = Math.round((target - today) / (1000 * 60 * 60 * 24));
+  const diffDays = Math.round((target - today) / 86400000);
   if (diffDays < 0) return { text: " (SCADUTA)", level: "expired" };
   if (diffDays <= 30) return { text: ` (tra ${diffDays} gg)`, level: "soon" };
   return { text: "", level: "" };
@@ -1041,209 +1247,93 @@ function getDeadlineMeta(isoDate) {
 function updateToolbarForTab() {
   const isDriver = activeTab === "drivers";
   el.statusFilterSelect.classList.toggle("hidden", isDriver);
-  el.searchInput.placeholder = isDriver
-    ? "Cerca per nome assegnato, nome completo, telefono, nazionalità o targa..."
-    : "Cerca per targa, marca, modello o anno...";
-
-  if (isDriver) {
-    el.sortSelect.innerHTML = `
-      <option value="name_asc">Ordina per nome assegnato (A-Z)</option>
-      <option value="license_asc">Patente: scadenza più vicina</option>
-      <option value="cqc_asc">CQC: scadenza più vicina</option>
-    `;
-  } else {
-    el.sortSelect.innerHTML = `
-      <option value="plate_asc">Ordina per targa (A-Z)</option>
-      <option value="year_asc">Età: più vecchi prima</option>
-      <option value="year_desc">Età: più nuovi prima</option>
-      <option value="rev_asc">Revisione: mese più vicino</option>
-      <option value="atp_asc">ATP: scadenza più vicina</option>
-    `;
-  }
-}
-
-function sortVehicles(items, mode) {
-  const copy = [...items];
-  copy.sort((a, b) => {
-    if (mode === "plate_asc") return a.plate.localeCompare(b.plate, "it");
-    if (mode === "year_asc") return (a.year ?? 9999) - (b.year ?? 9999);
-    if (mode === "year_desc") return (b.year ?? -1) - (a.year ?? -1);
-    if (mode === "rev_asc") return (normalizeMonthValue(a) || "9999-12").localeCompare(normalizeMonthValue(b) || "9999-12");
-    if (mode === "atp_asc") return (a.atpDate || "9999-12-31").localeCompare(b.atpDate || "9999-12-31");
-    return 0;
-  });
-  return copy;
-}
-
-function sortDrivers(items, mode) {
-  const copy = [...items];
-  copy.sort((a, b) => {
-    if (mode === "license_asc") return (a.licenseExpiry || "9999-12-31").localeCompare(b.licenseExpiry || "9999-12-31");
-    if (mode === "cqc_asc") return (a.cqcExpiry || "9999-12-31").localeCompare(b.cqcExpiry || "9999-12-31");
-    return getAssignedName(a).localeCompare(getAssignedName(b), "it");
-  });
-  return copy;
+  el.sortSelect.innerHTML = isDriver
+    ? `<option value="name_asc">Ordina per nome (A-Z)</option><option value="license_asc">Patente</option><option value="cqc_asc">CQC</option>`
+    : `<option value="plate_asc">Targa (A-Z)</option><option value="year_asc">Più vecchi</option><option value="year_desc">Più nuovi</option><option value="rev_asc">Revisione</option><option value="atp_asc">ATP</option>`;
 }
 
 function renderDrivers(q) {
-  const filtered = state.drivers.filter((d) => {
-    const vehicle = d.vehicleId ? state.tractors.find((t) => t.id === d.vehicleId) : null;
-    const vText = vehicle ? `${vehicle.plate} ${vehicle.brand} ${vehicle.model}` : "";
-    const hay = `${getAssignedName(d)} ${d.fullName} ${d.phone || ""} ${d.nationality || ""} ${vText}`.toLowerCase();
-    return hay.includes(q);
-  });
-
-  const sorted = sortDrivers(filtered, el.sortSelect.value || "name_asc");
-  if (sorted.length === 0) {
+  const list = state.drivers.filter((d) => `${getAssignedName(d)} ${d.fullName} ${d.phone || ""}`.toLowerCase().includes(q));
+  if (!list.length) {
     el.cardsList.innerHTML = `<div class="card meta-line">Nessun autista trovato.</div>`;
     return;
   }
-
   el.cardsList.innerHTML = "";
-  sorted.forEach((driver) => {
-    const assignedName = getAssignedName(driver);
+  list.forEach((driver) => {
     const vehicle = driver.vehicleId ? state.tractors.find((t) => t.id === driver.vehicleId) : null;
-    const licMeta = getDeadlineMeta(driver.licenseExpiry);
-    const cqcMeta = getDeadlineMeta(driver.cqcExpiry);
-    const telHref = driver.phone ? `tel:${driver.phone.replace(/\s+/g, "")}` : "";
-
     const card = document.createElement("article");
     card.className = "vehicle-card";
     card.innerHTML = `
       <div class="vehicle-top">
-        <div>
-          <div class="brand-name">${escapeAttr(assignedName)}</div>
-          <div class="model-name">${escapeAttr(driver.fullName)}${driver.nationality ? ` · ${escapeAttr(driver.nationality)}` : ""}</div>
-        </div>
-        <div class="vehicle-right">
-          ${vehicle ? `
-            <div class="license-plate">
-              <span class="plate-eu">I</span>
-              <span class="plate-number">${escapeAttr(vehicle.plate)}</span>
-            </div>
-          ` : `<span class="status-pill status-fermo">Nessun camion</span>`}
-        </div>
+        <div><div class="brand-name">${escapeAttr(getAssignedName(driver))}</div><div class="model-name">${escapeAttr(driver.fullName)}</div></div>
+        <div class="vehicle-right">${vehicle ? `<div class="license-plate"><span class="plate-eu">I</span><span class="plate-number">${escapeAttr(vehicle.plate)}</span></div>` : `<span class="status-pill status-fermo">Nessun camion</span>`}</div>
       </div>
-
       <div class="vehicle-details-grid">
-        <div class="meta-line">Telefono: ${driver.phone ? `<a href="${telHref}"><strong>${escapeAttr(driver.phone)}</strong></a>` : `<strong>—</strong>`}</div>
-        <div class="meta-line">Camion: <strong>${vehicle ? `${escapeAttr(vehicle.brand || "")} ${escapeAttr(vehicle.model || "")}`.trim() : "Non assegnato"}</strong></div>
-        <div class="meta-line deadline-${licMeta.level}">Patente: <strong>${formatDateIT(driver.licenseExpiry)}${licMeta.text}</strong></div>
-        <div class="meta-line deadline-${cqcMeta.level}">CQC: <strong>${formatDateIT(driver.cqcExpiry)}${cqcMeta.text}</strong></div>
-        <div class="meta-line">Documento PDF: ${driver.pdfData ? `<a href="${driver.pdfData}" download="${escapeAttr(driver.pdfName || "documento.pdf")}" target="_blank"><strong>${escapeAttr(driver.pdfName || "Apri PDF")}</strong></a>` : `<strong>Non caricato</strong>`}</div>
+        <div class="meta-line">Telefono: <strong>${escapeAttr(driver.phone || "—")}</strong></div>
+        <div class="meta-line">Patente: <strong>${formatDateIT(driver.licenseExpiry)}</strong></div>
+        <div class="meta-line">CQC: <strong>${formatDateIT(driver.cqcExpiry)}</strong></div>
       </div>
-
       <div class="card-actions">
         <button class="btn btn-ghost" type="button" data-edit="${driver.id}">Modifica</button>
         <button class="btn btn-danger" type="button" data-del="${driver.id}">Elimina</button>
-      </div>
-    `;
+      </div>`;
     card.querySelector("[data-edit]").addEventListener("click", () => openDriverForm(driver));
-    card.querySelector("[data-del]").addEventListener("click", () => deleteDriverItem(driver.id));
+    card.querySelector("[data-del]").addEventListener("click", () => {
+      state.drivers = state.drivers.filter((d) => d.id !== driver.id);
+      saveState();
+      renderDatabase();
+    });
     el.cardsList.appendChild(card);
   });
 }
 
 function renderVehicles(q) {
   const isTractor = activeTab === "tractors";
-  const source = isTractor ? state.tractors : state.trailers;
   const statusFilter = el.statusFilterSelect.value || "all";
-
-  const filtered = source.filter((item) => {
+  const STATUS_LABELS = { attivo: "Operativo", officina: "In officina", fermo: "Fermo", noleggio: "A noleggio" };
+  const list = (isTractor ? state.tractors : state.trailers).filter((item) => {
     if (statusFilter !== "all" && item.status !== statusFilter) return false;
-    const revStr = normalizeMonthValue(item);
-    const hay = `${item.plate} ${item.brand} ${item.model} ${item.year || ""} ${revStr} ${item.atpDate || ""}`.toLowerCase();
-    return hay.includes(q);
+    return `${item.plate} ${item.brand} ${item.model} ${normalizeMonthValue(item)}`.toLowerCase().includes(q);
   });
 
-  const sorted = sortVehicles(filtered, el.sortSelect.value || "plate_asc");
-  if (sorted.length === 0) {
-    el.cardsList.innerHTML = `<div class="card meta-line">Nessun ${isTractor ? "trattore" : "rimorchio"} trovato.</div>`;
+  if (!list.length) {
+    el.cardsList.innerHTML = `<div class="card meta-line">Nessun mezzo trovato.</div>`;
     return;
   }
-
-  const STATUS_LABELS = {
-    attivo: "Operativo",
-    officina: "In officina",
-    fermo: "Fermo",
-    noleggio: "A noleggio"
-  };
-
   el.cardsList.innerHTML = "";
-  sorted.forEach((item) => {
-    const logoSrc = isTractor
-      ? (BRAND_LOGOS[item.brand] || BRAND_LOGOS["Altro"])
-      : BRAND_LOGOS["Rimorchio"];
-
-    const linkedTrailer = isTractor && item.trailerId
-      ? state.trailers.find((t) => t.id === item.trailerId)
-      : null;
-
-    const assignedDriver = isTractor
-      ? state.drivers.find((d) => d.vehicleId === item.id)
-      : null;
-
+  list.forEach((item) => {
     const revYM = normalizeMonthValue(item);
     const revMeta = getMonthDeadlineMeta(revYM);
     const atpMeta = !isTractor ? getDeadlineMeta(item.atpDate) : { text: "", level: "" };
-
     const card = document.createElement("article");
     card.className = "vehicle-card";
     card.innerHTML = `
       <div class="vehicle-top">
         <div class="brand-box">
-          <img src="${logoSrc}" alt="${escapeAttr(item.brand)}" class="brand-logo" />
-          <div>
-            <div class="brand-name">${escapeAttr(item.brand || "—")}</div>
-            <div class="model-name">${escapeAttr(item.model || "—")}</div>
-          </div>
+          <img src="${isTractor ? (BRAND_LOGOS[item.brand] || BRAND_LOGOS["Altro"]) : BRAND_LOGOS["Rimorchio"]}" alt="" class="brand-logo" />
+          <div><div class="brand-name">${escapeAttr(item.brand)}</div><div class="model-name">${escapeAttr(item.model || "—")}</div></div>
         </div>
-
         <div class="vehicle-right">
-          <div class="license-plate">
-            <span class="plate-eu">I</span>
-            <span class="plate-number">${escapeAttr(item.plate)}</span>
-          </div>
-          <span class="status-pill status-${item.status}">
-            ${STATUS_LABELS[item.status] || "Operativo"}
-          </span>
+          <div class="license-plate"><span class="plate-eu">I</span><span class="plate-number">${escapeAttr(item.plate)}</span></div>
+          <span class="status-pill status-${item.status}">${STATUS_LABELS[item.status] || "Operativo"}</span>
         </div>
       </div>
-
       <div class="vehicle-details-grid">
         <div class="meta-line">Anno: <strong>${item.year || "—"}</strong></div>
-        <div class="meta-line deadline-${revMeta.level}">
-          Revisione: <strong>${formatMonthIT(revYM)}${revMeta.text}</strong>
-          ${item.revisionBooked ? `<span class="booked-badge">PRENOTATA</span>` : ""}
-        </div>
-
-        ${!isTractor ? `
-          <div class="meta-line deadline-${atpMeta.level}">
-            ATP: <strong>${formatDateIT(item.atpDate)}${atpMeta.text}</strong>
-          </div>
-        ` : ""}
-
-        ${isTractor ? `
-          <div class="meta-line">Rimorchio: <strong>${linkedTrailer ? `${escapeAttr(linkedTrailer.plate)} — ${escapeAttr(linkedTrailer.brand)}` : "Non agganciato"}</strong></div>
-          <div class="meta-line">Autista abituale: <strong>${assignedDriver ? escapeAttr(getAssignedName(assignedDriver)) : "Non assegnato"}</strong></div>
-        ` : ""}
-
-        <div class="meta-line">
-          Libretto PDF: ${item.pdfData
-            ? `<a href="${item.pdfData}" download="${escapeAttr(item.pdfName || "libretto.pdf")}" target="_blank"><strong>${escapeAttr(item.pdfName || "Apri PDF")}</strong></a>`
-            : `<strong>Non caricato</strong>`
-          }
-        </div>
+        <div class="meta-line deadline-${revMeta.level}">Revisione: <strong>${formatMonthIT(revYM)}${revMeta.text}</strong> ${item.revisionBooked ? `<span class="booked-badge">PRENOTATA</span>` : ""}</div>
+        ${!isTractor ? `<div class="meta-line deadline-${atpMeta.level}">ATP: <strong>${formatDateIT(item.atpDate)}${atpMeta.text}</strong></div>` : ""}
       </div>
-
       <div class="card-actions">
         <button class="btn btn-ghost" type="button" data-edit="${item.id}">Modifica</button>
         <button class="btn btn-danger" type="button" data-del="${item.id}">Elimina</button>
-      </div>
-    `;
-
+      </div>`;
     card.querySelector("[data-edit]").addEventListener("click", () => openVehicleForm(item));
-    card.querySelector("[data-del]").addEventListener("click", () => deleteVehicleItem(item.id));
+    card.querySelector("[data-del]").addEventListener("click", () => {
+      if (isTractor) state.tractors = state.tractors.filter((x) => x.id !== item.id);
+      else state.trailers = state.trailers.filter((x) => x.id !== item.id);
+      saveState();
+      renderDatabase();
+    });
     el.cardsList.appendChild(card);
   });
 }
@@ -1257,51 +1347,16 @@ function renderDatabase() {
 
 /* ==================== EVENTI GLOBALI ==================== */
 
-document.querySelectorAll(".nav-pill").forEach((btn) => {
-  btn.addEventListener("click", () => switchView(btn.dataset.view));
-});
-
-el.btnPrevDay.addEventListener("click", () => {
-  selectedDate = shiftISO(selectedDate, -1);
-  renderTripsSheet();
-});
-
-el.btnToday.addEventListener("click", () => {
-  selectedDate = getTodayISO();
-  renderTripsSheet();
-});
-
-el.btnNextDay.addEventListener("click", () => {
-  selectedDate = shiftISO(selectedDate, 1);
-  renderTripsSheet();
-});
-
-el.tripDateInput.addEventListener("change", (e) => {
-  if (e.target.value) {
-    selectedDate = e.target.value;
-    renderTripsSheet();
-  }
-});
-
-el.btnToggleLeaveBar.addEventListener("click", () => {
-  el.dayLeavePanel.classList.toggle("hidden");
-  el.btnToggleLeaveBar.classList.toggle("active-toggle", !el.dayLeavePanel.classList.contains("hidden"));
-});
-
-el.btnToggleRestDrawer.addEventListener("click", () => {
-  el.weeklyRestPanel.classList.toggle("hidden");
-  el.btnToggleRestDrawer.classList.toggle("active-toggle", !el.weeklyRestPanel.classList.contains("hidden"));
-});
-
+document.querySelectorAll(".nav-pill").forEach((btn) => btn.addEventListener("click", () => switchView(btn.dataset.view)));
+el.btnPrevDay.addEventListener("click", () => { selectedDate = shiftISO(selectedDate, -1); renderTripsSheet(); });
+el.btnToday.addEventListener("click", () => { selectedDate = getTodayISO(); renderTripsSheet(); });
+el.btnNextDay.addEventListener("click", () => { selectedDate = shiftISO(selectedDate, 1); renderTripsSheet(); });
+el.tripDateInput.addEventListener("change", (e) => { if (e.target.value) { selectedDate = e.target.value; renderTripsSheet(); } });
+el.btnToggleLeaveBar.addEventListener("click", () => el.dayLeavePanel.classList.toggle("hidden"));
+el.btnToggleRestDrawer.addEventListener("click", () => el.weeklyRestPanel.classList.toggle("hidden"));
 el.btnAddRitiro.addEventListener("click", () => addSheetRow("ritiri"));
 el.btnAddViaggio.addEventListener("click", () => addSheetRow("viaggi"));
-
-el.monthPickerInput.addEventListener("change", (e) => {
-  if (e.target.value) {
-    selectedMonth = e.target.value;
-    renderMonthlyView();
-  }
-});
+el.monthPickerInput.addEventListener("change", (e) => { if (e.target.value) { selectedMonth = e.target.value; renderMonthlyView(); } });
 
 document.querySelectorAll(".tab").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -1315,13 +1370,10 @@ document.querySelectorAll(".tab").forEach((btn) => {
 });
 
 el.btnToggleForm.addEventListener("click", () => {
-  const targetForm = activeTab === "drivers" ? el.driverForm : el.fleetForm;
-  const isOpen = !targetForm.classList.contains("hidden");
+  const form = activeTab === "drivers" ? el.driverForm : el.fleetForm;
+  const isOpen = !form.classList.contains("hidden");
   closeForms();
-  if (!isOpen) {
-    if (activeTab === "drivers") openDriverForm();
-    else openVehicleForm();
-  }
+  if (!isOpen) (activeTab === "drivers" ? openDriverForm() : openVehicleForm());
 });
 
 el.btnCancelForm.addEventListener("click", closeForms);
@@ -1344,26 +1396,13 @@ el.importFile.addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
   try {
-    const text = await file.text();
-    const parsed = JSON.parse(text);
+    const parsed = JSON.parse(await file.text());
     if (Array.isArray(parsed.tractors) && Array.isArray(parsed.trailers)) {
-      state = {
-        tractors: parsed.tractors,
-        trailers: parsed.trailers,
-        drivers: Array.isArray(parsed.drivers) ? parsed.drivers : [],
-        dailySheets: parsed.dailySheets && typeof parsed.dailySheets === "object" ? parsed.dailySheets : {},
-        attendanceByDate: parsed.attendanceByDate && typeof parsed.attendanceByDate === "object" ? parsed.attendanceByDate : {},
-        monthlyNotes: parsed.monthlyNotes && typeof parsed.monthlyNotes === "object" ? parsed.monthlyNotes : {},
-        restByDriver: parsed.restByDriver && typeof parsed.restByDriver === "object" ? parsed.restByDriver : {}
-      };
+      state = { ...structuredClone(defaultData), ...parsed };
       saveState();
       switchView(currentView);
-    } else {
-      alert("JSON non valido.");
-    }
-  } catch {
-    alert("File JSON non valido.");
-  }
+    } else alert("JSON non valido.");
+  } catch { alert("File JSON non valido."); }
   e.target.value = "";
 });
 
