@@ -41,6 +41,7 @@ let activeDbTab = "drivers"; // "drivers" | "tractors" | "trailers"
 let editingId = null;
 let editingRateId = null;
 let detailVehicle = null;
+let detailMonth = selectedMonth;
 let pendingPdfName = "";
 let selectedDate = getTodayISO();
 let selectedMonth = selectedDate.slice(0, 7);
@@ -424,6 +425,13 @@ function renderComp() {
   $("btnToggleLockMonth").textContent = locked ? "Mese BLOCCATO (clicca per sbloccare)" : "Blocca mese";
   $("compPeriodTitle").textContent = `RIEPILOGO COMPENSI (${compGranularity.toUpperCase()})`;
 
+  $("btnToggleLockMonth").addEventListener("click", () => { state.lockedMonths[selectedMonth] = !state.lockedMonths[selectedMonth]; saveState(); renderComp(); });
+$("detailMonthInput")?.addEventListener("change", (e) => {
+  if (e.target.value && detailVehicle) {
+    openDetail(detailVehicle.kind, detailVehicle.id, e.target.value);
+  }
+});
+
   const stats = {};
   state.drivers.forEach((d) => (stats[d.id] = { n: 0, trip: 0, pay: 0, F: 0, M: 0, c104: 0 }));
   Object.entries(state.dailySheets).forEach(([iso, sh]) => {
@@ -596,6 +604,20 @@ function revColorClass(ym) {
   return "deadline-ok";
 }
 
+function getVehicleFinanceForMonth(v, ym) {
+  const invoices = (v.invoices || []).filter((i) => i.month === ym);
+  const incomes = (v.rentalIncomes || []).filter((i) => i.month === ym);
+  const expenseTotal = invoices.reduce((a, i) => a + (Number(i.amount) || 0), 0);
+  const incomeTotal = incomes.reduce((a, i) => a + (Number(i.amount) || 0), 0);
+  return {
+    invoices,
+    incomes,
+    expenseTotal,
+    incomeTotal,
+    netTotal: incomeTotal - expenseTotal
+  };
+}
+
 function renderDb() {
   updateCounters();
   const q = ($("searchInput").value || "").toLowerCase();
@@ -655,7 +677,7 @@ function renderDb() {
 
   list.forEach((v) => {
     const attachedTractor = kind === "trailers" ? state.tractors.find((t) => t.trailerId === v.id) : null;
-    const invSum = (v.invoices || []).filter((i) => i.month === selectedMonth).reduce((a, i) => a + (Number(i.amount) || 0), 0);
+    const fin = getVehicleFinanceForMonth(v, selectedMonth);
     const visirunUrl = getVisirunUrl(v);
     const art = document.createElement("article");
     art.className = "vehicle-card";
@@ -670,12 +692,14 @@ function renderDb() {
       <div class="meta-line ${revColorClass(v.revYM)}">Rev. scad.: <strong>${formatYM(v.revYM)}</strong></div>
       <div class="meta-line">Ultima rev.: <strong>${formatDateIT(v.lastRevDate)}</strong> · Pren.: <strong>${formatDateIT(v.bookedRevDate)}</strong></div>
       ${kind === "tractors" ? `<div class="meta-line ${revColorClass(v.tachoYM)}">Cronotachigrafo: <strong>${formatYM(v.tachoYM)}</strong></div>` : `<div class="meta-line ${revColorClass(v.atpYM)}">ATP: <strong>${formatYM(v.atpYM)}</strong> · Trattore: <strong>${attachedTractor ? esc(attachedTractor.plate) : "—"}</strong></div>`}
-      ${v.status === "noleggio" ? `<div class="meta-line">Noleggiato a: <strong>${esc(v.rentalTo || "—")}</strong></div>` : ""}
-      <div class="meta-line">Costo mese: <strong>${formatEuro(invSum)}</strong></div>
+      ${v.status === "noleggio"
+        ? `<div class="meta-line">Noleggiato a: <strong>${esc(v.rentalTo || "—")}</strong> · Entrate: <strong>${formatEuro(fin.incomeTotal)}</strong> · Uscite: <strong>${formatEuro(fin.expenseTotal)}</strong> · Saldo: <strong>${formatEuro(fin.netTotal)}</strong></div>`
+        : `<div class="meta-line">Costo mese: <strong>${formatEuro(fin.expenseTotal)}</strong></div>`
+      }
     </div>
     <div class="card-actions">
       <button class="btn btn-ghost" data-e="${v.id}">Modifica</button>
-      <button class="btn btn-ghost" data-det="${v.id}">Storico &amp; Fatture (${(v.revisionHistory || []).length})</button>
+      <button class="btn btn-ghost" data-det="${v.id}">Storico &amp; Fatture</button>
       ${kind === "tractors" ? `<a class="btn btn-ghost" href="${visirunUrl}" target="_blank" rel="noopener">VisiRun${v.visirunCode ? ` (${esc(v.visirunCode)})` : ""}</a>` : ""}
       <button class="btn btn-danger" data-d="${v.id}">Elimina</button>
     </div>`;
@@ -734,19 +758,50 @@ function openVehicleForm(v = null) {
   $("linkedTrailerSelect").innerHTML = `<option value="">—</option>` + state.trailers.map((r) => `<option value="${r.id}" ${r.id === v?.trailerId ? "selected" : ""}>${esc(r.plate)}</option>`).join("");
 }
 
-function openDetail(kind, id) {
+function openDetail(kind, id, ym = detailMonth || selectedMonth) {
   closeAllModals();
   detailVehicle = { kind, id };
+  detailMonth = ym || selectedMonth;
   const v = state[kind].find((x) => x.id === id);
   if (!v) return;
+
+  v.revisionHistory = v.revisionHistory || [];
+  v.invoices = v.invoices || [];
+  v.rentalIncomes = v.rentalIncomes || [];
+
   $("vehicleDetailDrawer").classList.remove("hidden");
   $("vehicleDetailDrawer").classList.add("floating-modal");
   $("detailTitle").textContent = `${v.plate} — ${v.brand} ${v.model || ""}`;
-  $("invMonthLabel").textContent = selectedMonth;
-  $("histList").innerHTML = (v.revisionHistory || []).map((h) => `<li><strong>${formatDateIT(h.date)}</strong> — ${esc(h.note)}</li>`).join("");
-  const invs = (v.invoices || []).filter((i) => i.month === selectedMonth);
-  $("invList").innerHTML = invs.map((i) => `<li>${esc(i.desc)}: <strong>${formatEuro(i.amount)}</strong></li>`).join("");
-  $("invMonthTotal").textContent = formatEuro(invs.reduce((a, i) => a + (Number(i.amount) || 0), 0));
+  $("detailMonthInput").value = detailMonth;
+  $("invMonthLabel").textContent = detailMonth;
+
+  const isRental = v.status === "noleggio";
+  $("rentalIncomeBlock").classList.toggle("hidden", !isRental);
+
+  $("histList").innerHTML = v.revisionHistory.map((h, i) => `<li><strong>${formatDateIT(h.date)}</strong> — ${esc(h.note)} <button type="button" class="row-del-btn" data-rmh="${i}">✕</button></li>`).join("");
+  $("histList").querySelectorAll("[data-rmh]").forEach((btn) => btn.addEventListener("click", () => {
+    v.revisionHistory.splice(Number(btn.dataset.rmh), 1);
+    saveState(); openDetail(kind, id, detailMonth); renderDb();
+  }));
+
+  const fin = getVehicleFinanceForMonth(v, detailMonth);
+  $("invList").innerHTML = fin.invoices.map((inv) => `<li>${esc(inv.desc)}: <strong>${formatEuro(inv.amount)}</strong> <button type="button" class="row-del-btn" data-rmi="${inv.id || inv.desc}">✕</button></li>`).join("");
+  $("invList").querySelectorAll("[data-rmi]").forEach((btn, idx) => btn.addEventListener("click", () => {
+    const target = fin.invoices[idx];
+    v.invoices = v.invoices.filter((x) => x !== target);
+    saveState(); openDetail(kind, id, detailMonth); renderDb();
+  }));
+
+  $("incList").innerHTML = fin.incomes.map((inc, idx) => `<li>${esc(inc.desc)}: <strong>${formatEuro(inc.amount)}</strong> <button type="button" class="row-del-btn" data-rmc="${idx}">✕</button></li>`).join("");
+  $("incList").querySelectorAll("[data-rmc]").forEach((btn) => btn.addEventListener("click", () => {
+    const target = fin.incomes[Number(btn.dataset.rmc)];
+    v.rentalIncomes = v.rentalIncomes.filter((x) => x !== target);
+    saveState(); openDetail(kind, id, detailMonth); renderDb();
+  }));
+
+  $("detailIncomeTotal").textContent = formatEuro(fin.incomeTotal);
+  $("invMonthTotal").textContent = formatEuro(fin.expenseTotal);
+  $("detailNetTotal").textContent = formatEuro(fin.netTotal);
 }
 
 /* ==================== STAMPA FOGLI CARTACEI ==================== */
@@ -815,9 +870,12 @@ $("rateSearchInput").addEventListener("input", renderRates);
 
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
   document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
-  t.classList.add("active"); activeDbTab = t.dataset.tab;
+  t.classList.add("active");
+  activeDbTab = t.dataset.tab;
+  $("searchInput").value = "";
   closeAllModals();
-  updateDbToolbar(); renderDb();
+  updateDbToolbar();
+  renderDb();
 }));
 $("btnToggleForm").addEventListener("click", () => (activeDbTab === "drivers" ? openDriverForm() : openVehicleForm()));
 $("btnCancelDriverForm").addEventListener("click", closeAllModals);
@@ -876,12 +934,41 @@ $("btnAddHist").addEventListener("click", () => {
   v.revisionHistory.unshift({ date: $("histDateInput").value || getTodayISO(), note: $("histNoteInput").value.trim() });
   $("histNoteInput").value = ""; saveState(); openDetail(detailVehicle.kind, detailVehicle.id); renderDb();
 });
+$("btnAddInc")?.addEventListener("click", () => {
+  if (!detailVehicle) return;
+  const v = state[detailVehicle.kind].find((x) => x.id === detailVehicle.id);
+  if (!v) return;
+  v.rentalIncomes = v.rentalIncomes || [];
+  v.rentalIncomes.unshift({
+    id: `inc_${Date.now()}`,
+    month: $("detailMonthInput").value || detailMonth || selectedMonth,
+    desc: $("incDescInput").value.trim() || "Canone noleggio",
+    amount: parseFloat($("incAmtInput").value) || 0
+  });
+  $("incDescInput").value = "";
+  $("incAmtInput").value = "";
+  saveState();
+  openDetail(detailVehicle.kind, detailVehicle.id, detailMonth);
+  renderDb();
+});
+
 $("btnAddInv").addEventListener("click", () => {
   if (!detailVehicle) return;
   const v = state[detailVehicle.kind].find((x) => x.id === detailVehicle.id);
+  if (!v) return;
   v.invoices = v.invoices || [];
-  v.invoices.unshift({ month: selectedMonth, desc: $("invDescInput").value.trim() || "Fattura", amount: parseFloat($("invAmtInput").value) || 0 });
-  $("invDescInput").value = ""; $("invAmtInput").value = ""; saveState(); openDetail(detailVehicle.kind, detailVehicle.id); renderDb();
+  const targetMonth = $("detailMonthInput").value || detailMonth || selectedMonth;
+  v.invoices.unshift({
+    id: `inv_${Date.now()}`,
+    month: targetMonth,
+    desc: $("invDescInput").value.trim() || "Fattura",
+    amount: parseFloat($("invAmtInput").value) || 0
+  });
+  $("invDescInput").value = "";
+  $("invAmtInput").value = "";
+  saveState();
+  openDetail(detailVehicle.kind, detailVehicle.id, targetMonth);
+  renderDb();
 });
 
 $("btnOpenPrintModal").addEventListener("click", () => { $("printStartDate").value = selectedDate; $("printModal").classList.remove("hidden"); });

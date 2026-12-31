@@ -300,11 +300,17 @@
 
       <div id="cardsList" class="cards-grid"></div>
 
-      <!-- Pannello dettaglio mezzo: Storico Revisioni + Fatture Mensili -->
+      <!-- Pannello dettaglio mezzo: Storico Revisioni + Entrate/Fatture Mensili -->
       <div id="vehicleDetailDrawer" class="card sub-panel hidden">
         <div class="sub-panel-header">
           <strong id="detailTitle">Dettaglio Mezzo</strong>
-          <button id="btnCloseDetail" class="btn btn-sm btn-ghost" type="button">Chiudi</button>
+          <div class="detail-header-controls">
+            <label class="inline-label">
+              <span>Periodo:</span>
+              <input id="detailMonthInput" class="input input-sm" type="month" />
+            </label>
+            <button id="btnCloseDetail" class="btn btn-sm btn-ghost" type="button">Chiudi</button>
+          </div>
         </div>
         <div class="grid-2">
           <div>
@@ -317,14 +323,29 @@
             <ul id="histList" class="clean-list"></ul>
           </div>
           <div>
-            <h3>Fatture &amp; Costo Mensile (<span id="invMonthLabel"></span>)</h3>
+            <h3>Fatture / Uscite (<span id="invMonthLabel"></span>)</h3>
             <div class="inline-form">
               <input id="invDescInput" class="input input-sm" type="text" placeholder="Gomme, tagliando, noleggio..." />
               <input id="invAmtInput" class="input input-sm" type="number" step="0.01" placeholder="€" style="width:95px;" />
               <button id="btnAddInv" class="btn btn-sm btn-primary" type="button">Aggiungi</button>
             </div>
             <ul id="invList" class="clean-list"></ul>
-            <div class="meta-line">Totale mese mezzo: <strong id="invMonthTotal">0,00 €</strong></div>
+
+            <div id="rentalIncomeBlock" class="rental-income-box hidden">
+              <h3>Entrate / Guadagno Noleggio</h3>
+              <div class="inline-form">
+                <input id="incDescInput" class="input input-sm" type="text" placeholder="Canone mensile / cliente..." />
+                <input id="incAmtInput" class="input input-sm" type="number" step="0.01" placeholder="€" style="width:95px;" />
+                <button id="btnAddInc" class="btn btn-sm btn-primary" type="button">Aggiungi</button>
+              </div>
+              <ul id="incList" class="clean-list"></ul>
+            </div>
+
+            <div class="finance-summary-grid">
+              <div class="meta-line">Entrate: <strong id="detailIncomeTotal">0,00 €</strong></div>
+              <div class="meta-line">Uscite: <strong id="invMonthTotal">0,00 €</strong></div>
+              <div class="meta-line">Saldo: <strong id="detailNetTotal">0,00 €</strong></div>
+            </div>
           </div>
         </div>
       </div>
