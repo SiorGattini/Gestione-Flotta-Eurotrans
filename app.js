@@ -41,10 +41,10 @@ let activeDbTab = "drivers"; // "drivers" | "tractors" | "trailers"
 let editingId = null;
 let editingRateId = null;
 let detailVehicle = null;
-let detailMonth = selectedMonth;
 let pendingPdfName = "";
 let selectedDate = getTodayISO();
 let selectedMonth = selectedDate.slice(0, 7);
+let detailMonth = selectedMonth;
 
 const $ = (id) => document.getElementById(id);
 
