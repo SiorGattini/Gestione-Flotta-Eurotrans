@@ -590,7 +590,6 @@ function renderComp() {
     setAtt(td.dataset.d, td.dataset.id, cycle[(cycle.indexOf(getAtt(td.dataset.d, td.dataset.id)) + 1) % cycle.length]);
     renderComp();
   }));
-}
 
 /* ==================== TARIFFE ==================== */
 function renderRates() {
