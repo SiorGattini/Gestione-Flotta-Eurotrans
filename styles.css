@@ -953,3 +953,163 @@ body {
   .print-table th, .print-table td { border: 1px solid #333; padding: 5px 6px; }
   .print-footer { font-weight: 700; margin-top: 8px; }
 }
+
+.floating-modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(860px, 94vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  z-index: 60;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
+  border: 2px solid var(--accent);
+}
+
+.absence-row-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.absence-row-label {
+  min-width: 96px;
+  font-weight: 800;
+  font-size: 0.88rem;
+}
+
+.chip-f.active {
+  background: #a3e635;
+  border-color: #65a30d;
+  color: #1a2e05;
+}
+
+.chip-m.active {
+  background: #f0abfc;
+  border-color: #c026d3;
+  color: #4a044e;
+}
+
+.cell-104 { background: #22d3ee !important; color: #083344; }
+.cell-f { background: #a3e635 !important; color: #1a2e05; }
+.cell-m { background: #f0abfc !important; color: #4a044e; }
+
+/* ==================== V6 PATCH: CONTRASTO TASTI & SFONDO ==================== */
+:root {
+  --bg: #e2e8f0;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --border: #94a3b8;
+  --border-soft: #cbd5e1;
+  --text: #0f172a;
+  --muted: #334155;
+  --accent: #0369a1;
+  --accent-text: #ffffff;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* Bottoni principali e secondari: sempre leggibili */
+.btn,
+.macro-btn,
+.sub-pill,
+.tab {
+  font-weight: 700;
+}
+
+.btn-primary,
+.macro-btn.active,
+.sub-pill.active,
+.tab.active {
+  background: #0f172a !important;
+  color: #ffffff !important;
+  border-color: #0f172a !important;
+}
+
+.btn-ghost,
+.macro-btn,
+.sub-pill,
+.tab {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #64748b !important;
+}
+
+.btn-ghost:hover,
+.macro-btn:hover,
+.sub-pill:hover,
+.tab:hover {
+  background: #cbd5e1 !important;
+}
+
+/* Bottoni dentro le barre colorate (Ritiri / Viaggi): scuri con testo bianco */
+.band-ritiri .btn-white,
+.band-viaggi .btn-white,
+.band-neutral .btn-white {
+  background: #0f172a !important;
+  color: #ffffff !important;
+  border: 1px solid #0f172a !important;
+}
+
+.band-ritiri .btn-white:hover,
+.band-viaggi .btn-white:hover,
+.band-neutral .btn-white:hover {
+  background: #1e293b !important;
+}
+
+/* Mini-bottoni nelle righe */
+.mini-link-btn {
+  background: #e2e8f0 !important;
+  color: #0f172a !important;
+  border: 1px solid #64748b !important;
+}
+
+.mini-save-btn {
+  background: #166534 !important;
+  color: #ffffff !important;
+  border: 1px solid #14532d !important;
+}
+
+/* Conferma OK e elimina */
+.ok-toggle-btn {
+  background: #e2e8f0 !important;
+  color: #0f172a !important;
+  border: 1px solid #64748b !important;
+}
+
+.ok-toggle-btn.is-ok {
+  background: #15803d !important;
+  color: #ffffff !important;
+  border-color: #14532d !important;
+}
+
+.btn-danger {
+  background: #b91c1c !important;
+  color: #ffffff !important;
+  border: 1px solid #991b1b !important;
+}
+
+/* Chip Ferie / Malattie */
+.leave-chip {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #64748b !important;
+}
+
+.chip-f.active {
+  background: #3f6212 !important;
+  color: #ffffff !important;
+  border-color: #365314 !important;
+}
+
+.chip-m.active {
+  background: #86198f !important;
+  color: #ffffff !important;
+  border-color: #701a75 !important;
+}

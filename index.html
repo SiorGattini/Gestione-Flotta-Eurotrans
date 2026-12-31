@@ -59,9 +59,16 @@
 
         <div id="dayAbsencePanel" class="card sub-panel hidden">
           <div class="sub-panel-header">
-            <strong>Assenze del giorno (clicca per ruotare: OK → F Ferie → M Malattia → 104)</strong>
+            <strong>Assenze del giorno (clicca sugli autisti per attivarle)</strong>
           </div>
-          <div id="dayAbsenceChips" class="chips-wrap"></div>
+          <div class="absence-row-group">
+            <span class="absence-row-label">Ferie (F):</span>
+            <div id="dayFerieChips" class="chips-wrap"></div>
+          </div>
+          <div class="absence-row-group">
+            <span class="absence-row-label">Malattia (M):</span>
+            <div id="dayMalattiaChips" class="chips-wrap"></div>
+          </div>
         </div>
 
         <div id="weeklyRestPanel" class="card sub-panel hidden">
@@ -170,7 +177,7 @@
 
         <div class="excel-block card">
           <div class="excel-band band-neutral">
-            <div class="band-title"><span>PRESENZE MENSILI (Clicca: vuota → F → M → 104)</span></div>
+            <div class="band-title"><span>PRESENZE MENSILI (Clicca: vuota → 104 → F → M)</span></div>
           </div>
           <div class="table-scroll">
             <table id="attendanceMatrixTable" class="excel-table matrix-table"></table>
@@ -245,7 +252,7 @@
         <div class="grid-3">
           <label class="field"><span>Telefono</span><input id="driverPhoneInput" class="input" type="tel" /></label>
           <label class="field"><span>Scadenza patente</span><input id="driverLicenseExpiryInput" class="input" type="date" /></label>
-          <label class="field"><span>Scadenza CQC</span><input id="driverCqcExpiryInput" class="input" type="date" /></label>
+          <label class="field"><span>Scadenza tessera tachigrafica</span><input id="driverCqcExpiryInput" class="input" type="date" /></label>
         </div>
         <div class="grid-2">
           <label class="field"><span>Camion abituale</span><select id="driverVehicleSelect" class="input"></select></label>
@@ -265,6 +272,9 @@
           <label class="field" id="brandSelectField"><span>Marca</span><select id="brandSelect" class="input"><option>DAF</option><option>IVECO</option><option>Volvo</option><option>Scania</option><option>MAN</option><option>Mercedes-Benz</option><option>Renault</option><option>Ford</option><option>Altro</option></select></label>
           <label class="field hidden" id="brandTextField"><span>Marca rimorchio</span><input id="brandTextInput" class="input" type="text" /></label>
           <label class="field"><span>Modello</span><input id="modelInput" class="input" type="text" list="modelSuggestionsList" /></label>
+        <label class="field" id="linkedTrailerField"><span>Rimorchio agganciato</span><select id="linkedTrailerSelect" class="input"></select></label>
+          <label class="field" id="visirunCodeField"><span>Codice VisiRun</span><input id="visirunCodeInput" class="input" type="text" placeholder="Es. 123456" /></label>
+          <label class="field"><span>PDF (archivio completo in V7)</span><input id="pdfInput" class="input" type="file" accept="application/pdf,.pdf" /><small id="currentPdfLabel" class="hint-text"></small></label>
         </div>
         <div class="grid-4">
           <label class="field"><span>Anno</span><input id="yearInput" class="input" type="number" /></label>

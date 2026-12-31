@@ -1,5 +1,7 @@
 const STORAGE_KEY = "sior_fleet_v2";
 const DEFAULT_MULTI_STOP_FEE = 22;
+const VISIRUN_BASE_MAIN = "https://app.visirun.com/app2/index.php/desktop/MainPage";
+const VISIRUN_BASE_TRACING = "https://app.visirun.com/app2/index.php/desktop/DetailTracing/";
 
 const BRAND_LOGOS = {
   "DAF": "assets/brands/daf.svg",
@@ -20,7 +22,7 @@ const defaultRates = [
 ];
 
 const defaultData = {
-  tractors: [{ id: "t1", plate: "FV963FJ", brand: "DAF", model: "XF 106", year: 2021, lastRevDate: "", bookedRevDate: "", revYM: "2026-09", tachoYM: "2027-06", status: "attivo", rentalTo: "", trailerId: "r1", pdfName: "", revisionHistory: [], invoices: [] }],
+  tractors: [{ id: "t1", plate: "FV963FJ", brand: "DAF", model: "XF 106", year: 2021, lastRevDate: "", bookedRevDate: "", revYM: "2026-09", tachoYM: "2027-06", status: "attivo", rentalTo: "", visirunCode: "", trailerId: "r1", pdfName: "", revisionHistory: [], invoices: [] }],
   trailers: [{ id: "r1", plate: "XA202BB", brand: "Schmitz", model: "Frigo", year: 2020, lastRevDate: "", bookedRevDate: "", revYM: "2026-07", atpYM: "2027-05", status: "attivo", rentalTo: "", pdfName: "", revisionHistory: [], invoices: [] }],
   drivers: [],
   rates: structuredClone(defaultRates),
@@ -38,7 +40,7 @@ let compGranularity = "month"; // "day" | "week" | "month"
 let activeDbTab = "drivers"; // "drivers" | "tractors" | "trailers"
 let editingId = null;
 let editingRateId = null;
-let detailVehicle = null; // { kind: "tractors"|"trailers", id }
+let detailVehicle = null;
 let pendingPdfName = "";
 let selectedDate = getTodayISO();
 let selectedMonth = selectedDate.slice(0, 7);
@@ -73,6 +75,10 @@ function esc(s) {
 function driverLabel(d) {
   return d.nickname || d.fullName.split(/\s+/)[0] || d.fullName;
 }
+function getVisirunUrl(v) {
+  const code = String(v?.visirunCode || "").trim();
+  return code ? `${VISIRUN_BASE_TRACING}${encodeURIComponent(code)}` : VISIRUN_BASE_MAIN;
+}
 
 function loadState() {
   try {
@@ -80,8 +86,19 @@ function loadState() {
     if (!raw) return structuredClone(defaultData);
     const p = JSON.parse(raw);
     return {
-      tractors: (p.tractors || []).map((t) => ({ ...t, revYM: t.revYM || (t.revisionMonth || "").slice(0, 7), revisionHistory: t.revisionHistory || [], invoices: t.invoices || [] })),
-      trailers: (p.trailers || []).map((r) => ({ ...r, revYM: r.revYM || (r.revisionMonth || "").slice(0, 7), revisionHistory: r.revisionHistory || [], invoices: r.invoices || [] })),
+      tractors: (p.tractors || []).map((t) => ({
+        ...t,
+        revYM: t.revYM || (t.revisionMonth || "").slice(0, 7),
+        visirunCode: t.visirunCode || "",
+        revisionHistory: t.revisionHistory || [],
+        invoices: t.invoices || []
+      })),
+      trailers: (p.trailers || []).map((r) => ({
+        ...r,
+        revYM: r.revYM || (r.revisionMonth || "").slice(0, 7),
+        revisionHistory: r.revisionHistory || [],
+        invoices: r.invoices || []
+      })),
       drivers: (p.drivers || []).map((d) => ({ ...d, excludeFromTrips: Boolean(d.excludeFromTrips) })),
       rates: Array.isArray(p.rates) && p.rates.length ? p.rates : structuredClone(defaultRates),
       dailySheets: p.dailySheets || {},
@@ -111,11 +128,16 @@ function switchMacro(macro) {
   $("btnMacroOp").classList.toggle("active", macro === "op");
   $("btnMacroDb").classList.toggle("active", macro === "db");
   $("opSubNav").classList.toggle("hidden", macro !== "op");
+  $("btnOpenPrintModal").classList.toggle("hidden", macro !== "op");
   $("macroTitle").textContent = macro === "op" ? "Operativo & Compensi" : "Database Flotta";
   $("macroOpSection").classList.toggle("hidden", macro !== "op");
   $("macroDbSection").classList.toggle("hidden", macro !== "db");
   if (macro === "op") renderOp();
-  else { updateDbToolbar(); renderDb(); }
+  else {
+    closeAllModals();
+    updateDbToolbar();
+    renderDb();
+  }
 }
 
 function switchOpSub(sub) {
@@ -167,12 +189,8 @@ function calcRowTotals(row) {
   const pay = Math.max(...valid.map((s) => Number(s.driverPay) || 0));
   return { trip, pay };
 }
-function effectiveTrip(row) {
-  return row.manualPrice ? (Number(row.tripPrice) || 0) : calcRowTotals(row).trip;
-}
-function effectivePay(row) {
-  return row.manualPay ? (Number(row.driverPay) || 0) : calcRowTotals(row).pay;
-}
+function effectiveTrip(row) { return row.manualPrice ? (Number(row.tripPrice) || 0) : calcRowTotals(row).trip; }
+function effectivePay(row) { return row.manualPay ? (Number(row.driverPay) || 0) : calcRowTotals(row).pay; }
 
 function getAtt(iso, dId) { return state.attendanceByDate[iso]?.[dId] || ""; }
 function setAtt(iso, dId, code) {
@@ -207,19 +225,34 @@ function addRow(type) {
 }
 
 function renderAbsenceChips() {
-  const cycle = ["", "F", "M", "104"];
-  $("dayAbsenceChips").innerHTML = "";
+  const ferieWrap = $("dayFerieChips");
+  const malWrap = $("dayMalattiaChips");
+  if (!ferieWrap || !malWrap) return;
+  ferieWrap.innerHTML = "";
+  malWrap.innerHTML = "";
+
   state.drivers.forEach((d) => {
     const code = getAtt(selectedDate, d.id);
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = `leave-chip ${code ? "active" : ""}`;
-    btn.textContent = `${driverLabel(d)}${code ? ` [${code}]` : ""}`;
-    btn.addEventListener("click", () => {
-      setAtt(selectedDate, d.id, cycle[(cycle.indexOf(code) + 1) % cycle.length]);
+
+    const fBtn = document.createElement("button");
+    fBtn.type = "button";
+    fBtn.className = `leave-chip chip-f ${code === "F" ? "active" : ""}`;
+    fBtn.textContent = driverLabel(d);
+    fBtn.addEventListener("click", () => {
+      setAtt(selectedDate, d.id, code === "F" ? "" : "F");
       renderTrips();
     });
-    $("dayAbsenceChips").appendChild(btn);
+    ferieWrap.appendChild(fBtn);
+
+    const mBtn = document.createElement("button");
+    mBtn.type = "button";
+    mBtn.className = `leave-chip chip-m ${code === "M" ? "active" : ""}`;
+    mBtn.textContent = driverLabel(d);
+    mBtn.addEventListener("click", () => {
+      setAtt(selectedDate, d.id, code === "M" ? "" : "M");
+      renderTrips();
+    });
+    malWrap.appendChild(mBtn);
   });
 }
 
@@ -279,7 +312,7 @@ function renderRows(type, tbody) {
 
     const stopsHtml = row.stopsList.map((s, idx) => `
       <div class="multi-stop-item">
-        <input list="rateSuggestionsList" class="cell-input stop-name-input ${type === "ritiri" ? "text-ritiro" : ""}" data-sn="${idx}" value="${esc(s.name)}" placeholder="Scrivi o scegli (es. Pam)..." />
+        <input list="rateSuggestionsList" class="cell-input stop-name-input ${type === "ritiri" ? "text-ritiro" : ""}" data-sn="${idx}" value="${esc(s.name)}" placeholder="Scrivi o scegli..." />
         <input type="number" step="0.01" class="cell-input stop-price-input" data-sp="${idx}" value="${s.price || ""}" placeholder="€" />
         ${row.stopsList.length > 1 ? `<button type="button" class="stop-rm-btn" data-rm="${idx}">−</button>` : ""}
       </div>`).join("");
@@ -378,10 +411,9 @@ function inCompPeriod(iso) {
   if (compGranularity === "day") return iso === selectedDate;
   if (compGranularity === "week") {
     const cur = new Date(`${selectedDate}T00:00:00`), dt = new Date(`${iso}T00:00:00`);
-    const diff = (dt - cur) / 86400000;
     const mon = new Date(cur); mon.setDate(cur.getDate() - ((cur.getDay() + 6) % 7));
     const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
-    return dt >= mon && dt <= sun && diff !== undefined;
+    return dt >= mon && dt <= sun;
   }
   return iso.startsWith(selectedMonth);
 }
@@ -435,7 +467,8 @@ function renderComp() {
     saveState();
   }));
 
-  const cycle = ["", "F", "M", "104"];
+  // 104 come prima voce nel ciclo presenze
+  const cycle = ["", "104", "F", "M"];
   let head = `<tr><th class="sticky-col">Autista</th>`;
   for (let day = 1; day <= days; day++) {
     const isSun = new Date(y, m - 1, day).getDay() === 0;
@@ -479,7 +512,7 @@ function renderRates() {
   }));
 }
 
-/* ==================== DATABASE FLOTTA ==================== */
+/* ==================== DATABASE FLOTTA (MODALI + ORDINAMENTI COMPLETI) ==================== */
 function fillYMSelects() {
   const curY = new Date().getFullYear();
   const mOpts = `<option value="">MM</option>` + Array.from({ length: 12 }, (_, i) => {
@@ -497,12 +530,52 @@ function getYM(mId, yId) {
   return ($(mId).value && $(yId).value) ? `${$(yId).value}-${$(mId).value}` : "";
 }
 
+function toggleRentalField() {
+  const isRental = $("statusInput").value === "noleggio";
+  const rentalLabel = $("rentalToInput").closest(".field");
+  if (rentalLabel) rentalLabel.classList.toggle("hidden", !isRental);
+}
+
+function closeAllModals() {
+  $("driverForm").classList.add("hidden");
+  $("driverForm").classList.remove("floating-modal");
+  $("fleetForm").classList.add("hidden");
+  $("fleetForm").classList.remove("floating-modal");
+  $("vehicleDetailDrawer").classList.add("hidden");
+  $("vehicleDetailDrawer").classList.remove("floating-modal");
+}
+
 function updateDbToolbar() {
   const isDrv = activeDbTab === "drivers";
+  const isTr = activeDbTab === "tractors";
   $("statusFilterSelect").classList.toggle("hidden", isDrv);
-  $("sortSelect").innerHTML = isDrv
-    ? `<option value="name">Nome (A-Z)</option><option value="lic">Patente</option>`
-    : `<option value="plate">Targa (A-Z)</option><option value="rev">Revisione</option><option value="year">Anno</option>`;
+
+  if (isDrv) {
+    $("sortSelect").innerHTML = `
+      <option value="name_asc">Nome (A-Z)</option>
+      <option value="name_desc">Nome (Z-A)</option>
+      <option value="lic_asc">Patente (scadenza più vicina)</option>
+      <option value="tacho_card_asc">Tessera tachigrafica (scadenza più vicina)</option>
+    `;
+  } else if (isTr) {
+    $("sortSelect").innerHTML = `
+      <option value="plate_asc">Targa (A-Z)</option>
+      <option value="plate_desc">Targa (Z-A)</option>
+      <option value="year_desc">Anno (più recenti prima)</option>
+      <option value="year_asc">Anno (meno recenti prima)</option>
+      <option value="rev_asc">Revisione (scadenza più vicina)</option>
+      <option value="tacho_asc">Cronotachigrafo (scadenza più vicina)</option>
+    `;
+  } else {
+    $("sortSelect").innerHTML = `
+      <option value="plate_asc">Targa (A-Z)</option>
+      <option value="plate_desc">Targa (Z-A)</option>
+      <option value="year_desc">Anno (più recenti prima)</option>
+      <option value="year_asc">Anno (meno recenti prima)</option>
+      <option value="rev_asc">Revisione (scadenza più vicina)</option>
+      <option value="atp_asc">ATP (scadenza più vicina)</option>
+    `;
+  }
 }
 
 function findSimilarPlates(plate) {
@@ -530,26 +603,35 @@ function renderDb() {
   $("cardsList").innerHTML = "";
 
   if (activeDbTab === "drivers") {
-    const list = [...state.drivers].filter((d) => `${d.fullName} ${d.nickname}`.toLowerCase().includes(q));
-    list.sort((a, b) => sort === "lic" ? (a.licenseExpiry || "9999").localeCompare(b.licenseExpiry || "9999") : driverLabel(a).localeCompare(driverLabel(b), "it"));
+    const list = [...state.drivers].filter((d) => `${d.fullName} ${d.nickname} ${d.phone || ""}`.toLowerCase().includes(q));
+    list.sort((a, b) => {
+      if (sort === "name_desc") return driverLabel(b).localeCompare(driverLabel(a), "it");
+      if (sort === "lic_asc") return (a.licenseExpiry || "9999-12-31").localeCompare(b.licenseExpiry || "9999-12-31");
+      if (sort === "tacho_card_asc") return (a.cqcExpiry || "9999-12-31").localeCompare(b.cqcExpiry || "9999-12-31");
+      return driverLabel(a).localeCompare(driverLabel(b), "it");
+    });
+
     list.forEach((d) => {
       const veh = state.tractors.find((t) => t.id === d.vehicleId);
       const art = document.createElement("article");
       art.className = "vehicle-card";
       art.innerHTML = `<div class="vehicle-top">
         <div><div class="brand-name">${esc(driverLabel(d))}</div><div class="model-name">${esc(d.fullName)}${d.excludeFromTrips ? " · Escluso viaggi" : ""}</div></div>
-        ${veh ? `<button type="button" class="license-plate plate-link" data-jump="${veh.id}"><span class="plate-eu">I</span><span class="plate-number">${esc(veh.plate)}</span></button>` : `<span class="status-pill status-fermo">Nessun mezzo</span>`}
+        ${veh ? `<button type="button" class="license-plate plate-link" data-jump="${esc(veh.plate)}" title="Cerca subito ${esc(veh.plate)} nei trattori"><span class="plate-eu">I</span><span class="plate-number">${esc(veh.plate)}</span></button>` : `<span class="status-pill status-fermo">Nessun mezzo</span>`}
       </div>
       <div class="vehicle-details-grid">
         <div class="meta-line">Tel: <strong>${esc(d.phone || "—")}</strong></div>
         <div class="meta-line">Patente: <strong>${formatDateIT(d.licenseExpiry)}</strong></div>
-        <div class="meta-line">CQC: <strong>${formatDateIT(d.cqcExpiry)}</strong></div>
+        <div class="meta-line">Tessera tachigrafica: <strong>${formatDateIT(d.cqcExpiry)}</strong></div>
       </div>
       <div class="card-actions"><button class="btn btn-ghost" data-e="${d.id}">Modifica</button><button class="btn btn-danger" data-d="${d.id}">Elimina</button></div>`;
-      art.querySelector("[data-jump]")?.addEventListener("click", () => {
+      art.querySelector("[data-jump]")?.addEventListener("click", (e) => {
+        const plate = e.currentTarget.dataset.jump;
         activeDbTab = "tractors";
         document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === "tractors"));
-        updateDbToolbar(); renderDb();
+        $("searchInput").value = plate;
+        updateDbToolbar();
+        renderDb();
       });
       art.querySelector("[data-e]").addEventListener("click", () => openDriverForm(d));
       art.querySelector("[data-d]").addEventListener("click", () => { state.drivers = state.drivers.filter((x) => x.id !== d.id); saveState(); renderDb(); });
@@ -561,11 +643,20 @@ function renderDb() {
   const kind = activeDbTab;
   const stFilter = $("statusFilterSelect").value;
   const list = [...state[kind]].filter((v) => (stFilter === "all" || v.status === stFilter) && `${v.plate} ${v.brand} ${v.model}`.toLowerCase().includes(q));
-  list.sort((a, b) => sort === "rev" ? (a.revYM || "9999").localeCompare(b.revYM || "9999") : sort === "year" ? (b.year || 0) - (a.year || 0) : a.plate.localeCompare(b.plate, "it"));
+  list.sort((a, b) => {
+    if (sort === "plate_desc") return b.plate.localeCompare(a.plate, "it");
+    if (sort === "year_desc") return (b.year ?? -1) - (a.year ?? -1);
+    if (sort === "year_asc") return (a.year ?? 9999) - (b.year ?? 9999);
+    if (sort === "rev_asc") return (a.revYM || "9999-12").localeCompare(b.revYM || "9999-12");
+    if (sort === "tacho_asc") return (a.tachoYM || "9999-12").localeCompare(b.tachoYM || "9999-12");
+    if (sort === "atp_asc") return (a.atpYM || "9999-12").localeCompare(b.atpYM || "9999-12");
+    return a.plate.localeCompare(b.plate, "it");
+  });
 
   list.forEach((v) => {
     const attachedTractor = kind === "trailers" ? state.tractors.find((t) => t.trailerId === v.id) : null;
     const invSum = (v.invoices || []).filter((i) => i.month === selectedMonth).reduce((a, i) => a + (Number(i.amount) || 0), 0);
+    const visirunUrl = getVisirunUrl(v);
     const art = document.createElement("article");
     art.className = "vehicle-card";
     art.innerHTML = `<div class="vehicle-top">
@@ -578,13 +669,14 @@ function renderDb() {
     <div class="vehicle-details-grid">
       <div class="meta-line ${revColorClass(v.revYM)}">Rev. scad.: <strong>${formatYM(v.revYM)}</strong></div>
       <div class="meta-line">Ultima rev.: <strong>${formatDateIT(v.lastRevDate)}</strong> · Pren.: <strong>${formatDateIT(v.bookedRevDate)}</strong></div>
-      ${kind === "tractors" ? `<div class="meta-line">Cronotachigrafo: <strong>${formatYM(v.tachoYM)}</strong></div>` : `<div class="meta-line">ATP: <strong>${formatYM(v.atpYM)}</strong> · Trattore: <strong>${attachedTractor ? esc(attachedTractor.plate) : "—"}</strong></div>`}
-      <div class="meta-line">Noleggiato a: <strong>${esc(v.rentalTo || "—")}</strong> · Costo mese: <strong>${formatEuro(invSum)}</strong></div>
+      ${kind === "tractors" ? `<div class="meta-line ${revColorClass(v.tachoYM)}">Cronotachigrafo: <strong>${formatYM(v.tachoYM)}</strong></div>` : `<div class="meta-line ${revColorClass(v.atpYM)}">ATP: <strong>${formatYM(v.atpYM)}</strong> · Trattore: <strong>${attachedTractor ? esc(attachedTractor.plate) : "—"}</strong></div>`}
+      ${v.status === "noleggio" ? `<div class="meta-line">Noleggiato a: <strong>${esc(v.rentalTo || "—")}</strong></div>` : ""}
+      <div class="meta-line">Costo mese: <strong>${formatEuro(invSum)}</strong></div>
     </div>
     <div class="card-actions">
       <button class="btn btn-ghost" data-e="${v.id}">Modifica</button>
       <button class="btn btn-ghost" data-det="${v.id}">Storico &amp; Fatture (${(v.revisionHistory || []).length})</button>
-      ${kind === "tractors" ? `<a class="btn btn-ghost" href="https://app.visirun.com/app2/index.php/desktop/MainPage" target="_blank" rel="noopener">VisiRun</a>` : ""}
+      ${kind === "tractors" ? `<a class="btn btn-ghost" href="${visirunUrl}" target="_blank" rel="noopener">VisiRun${v.visirunCode ? ` (${esc(v.visirunCode)})` : ""}</a>` : ""}
       <button class="btn btn-danger" data-d="${v.id}">Elimina</button>
     </div>`;
     art.querySelector("[data-e]").addEventListener("click", () => openVehicleForm(v));
@@ -595,9 +687,11 @@ function renderDb() {
 }
 
 function openDriverForm(d = null) {
+  closeAllModals();
   editingId = d ? d.id : null;
-  $("fleetForm").classList.add("hidden");
   $("driverForm").classList.remove("hidden");
+  $("driverForm").classList.add("floating-modal");
+  $("driverFormTitle").textContent = d ? "Modifica autista" : "Nuovo autista";
   $("driverFullNameInput").value = d?.fullName || "";
   $("driverNicknameInput").value = d?.nickname || "";
   $("driverPhoneInput").value = d?.phone || "";
@@ -608,15 +702,19 @@ function openDriverForm(d = null) {
 }
 
 function openVehicleForm(v = null) {
+  closeAllModals();
   editingId = v ? v.id : null;
   const isTr = activeDbTab === "tractors";
-  $("driverForm").classList.add("hidden");
   $("fleetForm").classList.remove("hidden");
+  $("fleetForm").classList.add("floating-modal");
+  $("formTitle").textContent = v ? `Modifica ${isTr ? "trattore" : "rimorchio"}` : `Nuovo ${isTr ? "trattore" : "rimorchio"}`;
   $("brandSelectField").classList.toggle("hidden", !isTr);
   $("brandTextField").classList.toggle("hidden", isTr);
   $("tachoField").classList.toggle("hidden", !isTr);
   $("atpField").classList.toggle("hidden", isTr);
   $("linkedTrailerField").classList.toggle("hidden", !isTr);
+  if ($("visirunCodeField")) $("visirunCodeField").classList.toggle("hidden", !isTr);
+
   $("plateInput").value = v?.plate || "";
   $("brandSelect").value = v?.brand || "DAF";
   $("brandTextInput").value = v?.brand || "";
@@ -629,16 +727,20 @@ function openVehicleForm(v = null) {
   setYM("atpMonthSel", "atpYearSel", v?.atpYM);
   $("statusInput").value = v?.status || "attivo";
   $("rentalToInput").value = v?.rentalTo || "";
+  toggleRentalField();
+  if ($("visirunCodeInput")) $("visirunCodeInput").value = v?.visirunCode || "";
   pendingPdfName = v?.pdfName || "";
   $("currentPdfLabel").textContent = pendingPdfName ? `Riferimento: ${pendingPdfName} (viewer in V7)` : "Nessun riferimento PDF";
   $("linkedTrailerSelect").innerHTML = `<option value="">—</option>` + state.trailers.map((r) => `<option value="${r.id}" ${r.id === v?.trailerId ? "selected" : ""}>${esc(r.plate)}</option>`).join("");
 }
 
 function openDetail(kind, id) {
+  closeAllModals();
   detailVehicle = { kind, id };
   const v = state[kind].find((x) => x.id === id);
   if (!v) return;
   $("vehicleDetailDrawer").classList.remove("hidden");
+  $("vehicleDetailDrawer").classList.add("floating-modal");
   $("detailTitle").textContent = `${v.plate} — ${v.brand} ${v.model || ""}`;
   $("invMonthLabel").textContent = selectedMonth;
   $("histList").innerHTML = (v.revisionHistory || []).map((h) => `<li><strong>${formatDateIT(h.date)}</strong> — ${esc(h.note)}</li>`).join("");
@@ -656,13 +758,11 @@ function renderPrintSheets(startIso, count) {
     const activeDrivers = state.drivers.filter((d) => !d.excludeFromTrips && getAtt(iso, d.id) !== "F" && getAtt(iso, d.id) !== "M");
     const ritRows = sh.ritiri.length ? sh.ritiri : activeDrivers.map((d) => ({ driverId: d.id, vehicleId: d.vehicleId, stopsList: [{ name: "" }], note: "", stops: "" }));
     const viaRows = sh.viaggi.length ? sh.viaggi : activeDrivers.map((d) => ({ driverId: d.id, vehicleId: d.vehicleId, stopsList: [{ name: "" }], note: "", stops: "" }));
-
     const mkRows = (arr) => arr.map((r) => {
       const d = state.drivers.find((x) => x.id === r.driverId);
       const t = state.tractors.find((x) => x.id === r.vehicleId);
       return `<tr><td>${esc(d ? driverLabel(d) : "")}</td><td>${esc(t ? t.plate : "")}</td><td>${esc((r.stopsList || []).map((s) => s.name).join(" + "))}</td><td>${esc(r.note || "")}</td><td></td><td></td><td></td></tr>`;
     }).join("");
-
     html += `<div class="print-page">
       <h2>Foglio Operativo — ${formatDateIT(iso)}</h2>
       <h3>Ritiri</h3>
@@ -716,12 +816,14 @@ $("rateSearchInput").addEventListener("input", renderRates);
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
   document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
   t.classList.add("active"); activeDbTab = t.dataset.tab;
-  $("driverForm").classList.add("hidden"); $("fleetForm").classList.add("hidden");
+  closeAllModals();
   updateDbToolbar(); renderDb();
 }));
 $("btnToggleForm").addEventListener("click", () => (activeDbTab === "drivers" ? openDriverForm() : openVehicleForm()));
-$("btnCancelDriverForm").addEventListener("click", () => $("driverForm").classList.add("hidden"));
-$("btnCancelForm").addEventListener("click", () => $("fleetForm").classList.add("hidden"));
+$("btnCancelDriverForm").addEventListener("click", closeAllModals);
+$("btnCancelForm").addEventListener("click", closeAllModals);
+$("btnCloseDetail").addEventListener("click", closeAllModals);
+$("statusInput").addEventListener("change", toggleRentalField);
 $("searchInput").addEventListener("input", renderDb);
 $("statusFilterSelect").addEventListener("change", renderDb);
 $("sortSelect").addEventListener("change", renderDb);
@@ -736,13 +838,14 @@ $("driverForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const rec = { id: editingId || `d_${Date.now()}`, fullName: $("driverFullNameInput").value.trim(), nickname: $("driverNicknameInput").value.trim(), phone: $("driverPhoneInput").value.trim(), licenseExpiry: $("driverLicenseExpiryInput").value, cqcExpiry: $("driverCqcExpiryInput").value, vehicleId: $("driverVehicleSelect").value, excludeFromTrips: $("driverExcludeTripsInput").checked };
   if (editingId) state.drivers = state.drivers.map((x) => x.id === editingId ? rec : x); else state.drivers.unshift(rec);
-  saveState(); $("driverForm").classList.add("hidden"); renderDb();
+  saveState(); closeAllModals(); renderDb();
 });
 
 $("fleetForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const isTr = activeDbTab === "tractors";
   const old = editingId ? state[activeDbTab].find((x) => x.id === editingId) : null;
+  const statusVal = $("statusInput").value;
   const rec = {
     id: editingId || `${isTr ? "t" : "r"}_${Date.now()}`,
     plate: $("plateInput").value.trim().toUpperCase(),
@@ -754,18 +857,18 @@ $("fleetForm").addEventListener("submit", (e) => {
     revYM: getYM("revMonthSel", "revYearSel"),
     tachoYM: isTr ? getYM("tachoMonthSel", "tachoYearSel") : "",
     atpYM: !isTr ? getYM("atpMonthSel", "atpYearSel") : "",
-    status: $("statusInput").value,
-    rentalTo: $("rentalToInput").value.trim(),
+    status: statusVal,
+    rentalTo: statusVal === "noleggio" ? $("rentalToInput").value.trim() : "",
+    visirunCode: isTr && $("visirunCodeInput") ? $("visirunCodeInput").value.trim() : "",
     trailerId: isTr ? $("linkedTrailerSelect").value : "",
     pdfName: pendingPdfName,
     revisionHistory: old?.revisionHistory || [],
     invoices: old?.invoices || []
   };
   if (editingId) state[activeDbTab] = state[activeDbTab].map((x) => x.id === editingId ? rec : x); else state[activeDbTab].unshift(rec);
-  saveState(); $("fleetForm").classList.add("hidden"); renderDb();
+  saveState(); closeAllModals(); renderDb();
 });
 
-$("btnCloseDetail").addEventListener("click", () => $("vehicleDetailDrawer").classList.add("hidden"));
 $("btnAddHist").addEventListener("click", () => {
   if (!detailVehicle) return;
   const v = state[detailVehicle.kind].find((x) => x.id === detailVehicle.id);
