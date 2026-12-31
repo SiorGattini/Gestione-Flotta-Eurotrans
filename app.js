@@ -408,29 +408,122 @@ function renderTrips() {
 }
 
 /* ==================== COMPENSI (GIORNALIERO / SETTIMANALE / MENSILE) ==================== */
+function getWeekBounds(iso) {
+  const cur = new Date(`${iso}T00:00:00`);
+  const mon = new Date(cur);
+  mon.setDate(cur.getDate() - ((cur.getDay() + 6) % 7));
+  const sun = new Date(mon);
+  sun.setDate(mon.getDate() + 6);
+  const toISO = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+  return { monISO: toISO(mon), sunISO: toISO(sun) };
+}
+
 function inCompPeriod(iso) {
   if (compGranularity === "day") return iso === selectedDate;
   if (compGranularity === "week") {
-    const cur = new Date(`${selectedDate}T00:00:00`), dt = new Date(`${iso}T00:00:00`);
-    const mon = new Date(cur); mon.setDate(cur.getDate() - ((cur.getDay() + 6) % 7));
-    const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
-    return dt >= mon && dt <= sun;
+    const { monISO, sunISO } = getWeekBounds(selectedDate);
+    return iso >= monISO && iso <= sunISO;
   }
   return iso.startsWith(selectedMonth);
 }
 
+function updateCompGranularityUI() {
+  document.querySelectorAll(".comp-gran").forEach((b) => {
+    const isActive = b.dataset.gran === compGranularity;
+    b.classList.toggle("btn-primary", isActive);
+    b.classList.toggle("btn-ghost", !isActive);
+  });
+  $("compDayControls")?.classList.toggle("hidden", compGranularity !== "day");
+  $("compWeekControls")?.classList.toggle("hidden", compGranularity !== "week");
+  $("compMonthControls")?.classList.toggle("hidden", compGranularity !== "month");
+}
+
 function renderComp() {
+  updateCompGranularityUI();
   $("monthPickerInput").value = selectedMonth;
+  if ($("compDayInput")) $("compDayInput").value = selectedDate;
+  if ($("compWeekInput")) $("compWeekInput").value = selectedDate;
+
+  const { monISO, sunISO } = getWeekBounds(selectedDate);
+  if ($("compWeekRangeLabel")) {
+    $("compWeekRangeLabel").textContent = `${formatDateIT(monISO)} – ${formatDateIT(sunISO)}`;
+  }
+
+  const granLabels = {
+    day: `Giornaliero (${formatDateIT(selectedDate)})`,
+    week: `Settimanale (${formatDateIT(monISO)} – ${formatDateIT(sunISO)})`,
+    month: `Mensile (${formatYM(selectedMonth)})`
+  };
+  $("compPeriodTitle").textContent = `Riepilogo compensi — ${granLabels[compGranularity]}`;
+
   const locked = Boolean(state.lockedMonths[selectedMonth]);
   $("btnToggleLockMonth").textContent = locked ? "Mese BLOCCATO (clicca per sbloccare)" : "Blocca mese";
-  $("compPeriodTitle").textContent = `RIEPILOGO COMPENSI (${compGranularity.toUpperCase()})`;
 
-  $("btnToggleLockMonth").addEventListener("click", () => { state.lockedMonths[selectedMonth] = !state.lockedMonths[selectedMonth]; saveState(); renderComp(); });
-$("detailMonthInput")?.addEventListener("change", (e) => {
-  if (e.target.value && detailVehicle) {
-    openDetail(detailVehicle.kind, detailVehicle.id, e.target.value);
+  const stats = {};
+  state.drivers.forEach((d) => (stats[d.id] = { n: 0, trip: 0, pay: 0, F: 0, M: 0, c104: 0 }));
+  Object.entries(state.dailySheets).forEach(([iso, sh]) => {
+    if (!inCompPeriod(iso)) return;
+    [...(sh.ritiri || []), ...(sh.viaggi || [])].forEach((r) => {
+      if (r.driverId && stats[r.driverId]) {
+        stats[r.driverId].n++;
+        stats[r.driverId].trip += effectiveTrip(r);
+        stats[r.driverId].pay += effectivePay(r);
+      }
+    });
+  });
+
+  const [y, m] = selectedMonth.split("-").map(Number);
+  const days = new Date(y, m, 0).getDate();
+  for (let day = 1; day <= days; day++) {
+    const iso = `${selectedMonth}-${String(day).padStart(2, "0")}`;
+    state.drivers.forEach((d) => {
+      const c = getAtt(iso, d.id);
+      if (c === "F") stats[d.id].F++;
+      if (c === "M") stats[d.id].M++;
+      if (c === "104") stats[d.id].c104++;
+    });
   }
-});
+
+  $("compSummaryBody").innerHTML = state.drivers.map((d) => {
+    const s = stats[d.id];
+    const note = state.monthlyNotes[selectedMonth]?.[d.id] || "";
+    return `<tr>
+      <td><strong>${esc(d.fullName)}</strong></td>
+      <td style="text-align:right;">${s.n}</td>
+      <td style="text-align:right;font-weight:700;">${formatEuro(s.trip)}</td>
+      <td style="text-align:right;font-weight:700;color:#15803d;">${formatEuro(s.pay)}</td>
+      <td style="text-align:center;">104:${s.c104} · F:${s.F} · M:${s.M}</td>
+      <td><input class="cell-input" data-mn="${d.id}" value="${esc(note)}" /></td>
+    </tr>`;
+  }).join("");
+  $("compSummaryBody").querySelectorAll("[data-mn]").forEach((inp) => inp.addEventListener("input", () => {
+    if (!state.monthlyNotes[selectedMonth]) state.monthlyNotes[selectedMonth] = {};
+    state.monthlyNotes[selectedMonth][inp.dataset.mn] = inp.value;
+    saveState();
+  }));
+
+  const cycle = ["", "104", "F", "M"];
+  let head = `<tr><th class="sticky-col">Autista</th>`;
+  for (let day = 1; day <= days; day++) {
+    const isSun = new Date(y, m - 1, day).getDay() === 0;
+    head += `<th class="day-th ${isSun ? "is-sunday" : ""}">${day}</th>`;
+  }
+  head += `</tr>`;
+  const body = state.drivers.map((d) => {
+    let cells = `<td class="sticky-col"><strong>${esc(driverLabel(d))}</strong></td>`;
+    for (let day = 1; day <= days; day++) {
+      const iso = `${selectedMonth}-${String(day).padStart(2, "0")}`;
+      const c = getAtt(iso, d.id);
+      cells += `<td class="matrix-cell ${c ? `cell-${c.toLowerCase()}` : ""}" data-d="${iso}" data-id="${d.id}">${c}</td>`;
+    }
+    return `<tr>${cells}</tr>`;
+  }).join("");
+  $("attendanceMatrixTable").innerHTML = `<thead>${head}</thead><tbody>${body}</tbody>`;
+  $("attendanceMatrixTable").querySelectorAll(".matrix-cell").forEach((td) => td.addEventListener("click", () => {
+    setAtt(td.dataset.d, td.dataset.id, cycle[(cycle.indexOf(getAtt(td.dataset.d, td.dataset.id)) + 1) % cycle.length]);
+    renderComp();
+  }));
+}
 
   const stats = {};
   state.drivers.forEach((d) => (stats[d.id] = { n: 0, trip: 0, pay: 0, F: 0, M: 0, c104: 0 }));
@@ -806,25 +899,33 @@ function openDetail(kind, id, ym = detailMonth || selectedMonth) {
 
 /* ==================== STAMPA FOGLI CARTACEI ==================== */
 function renderPrintSheets(startIso, count) {
+  const ROWS_PER_DAY = 16;
   let html = "";
   for (let i = 0; i < count; i++) {
     const iso = shiftISO(startIso, i);
-    const sh = getDaySheet(iso);
-    const activeDrivers = state.drivers.filter((d) => !d.excludeFromTrips && getAtt(iso, d.id) !== "F" && getAtt(iso, d.id) !== "M");
-    const ritRows = sh.ritiri.length ? sh.ritiri : activeDrivers.map((d) => ({ driverId: d.id, vehicleId: d.vehicleId, stopsList: [{ name: "" }], note: "", stops: "" }));
-    const viaRows = sh.viaggi.length ? sh.viaggi : activeDrivers.map((d) => ({ driverId: d.id, vehicleId: d.vehicleId, stopsList: [{ name: "" }], note: "", stops: "" }));
-    const mkRows = (arr) => arr.map((r) => {
-      const d = state.drivers.find((x) => x.id === r.driverId);
-      const t = state.tractors.find((x) => x.id === r.vehicleId);
-      return `<tr><td>${esc(d ? driverLabel(d) : "")}</td><td>${esc(t ? t.plate : "")}</td><td>${esc((r.stopsList || []).map((s) => s.name).join(" + "))}</td><td>${esc(r.note || "")}</td><td></td><td></td><td></td></tr>`;
-    }).join("");
+    const dayTitle = new Date(`${iso}T00:00:00`).toLocaleDateString("it-IT", {
+      weekday: "long",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric"
+    }).toUpperCase();
+
+    const emptyRows = Array.from({ length: ROWS_PER_DAY }, () =>
+      `<tr><td class="col-driver"></td><td class="col-plate"></td><td class="col-notes"></td></tr>`
+    ).join("");
+
     html += `<div class="print-page">
-      <h2>Foglio Operativo — ${formatDateIT(iso)}</h2>
-      <h3>Ritiri</h3>
-      <table class="print-table"><thead><tr><th>Autista</th><th>Targa</th><th>Ritiri</th><th>Note</th><th>Prese</th><th>€</th><th>OK</th></tr></thead><tbody>${mkRows(ritRows)}</tbody></table>
-      <h3>Viaggi</h3>
-      <table class="print-table"><thead><tr><th>Autista</th><th>Targa</th><th>Destinazioni</th><th>Note</th><th>Scar.</th><th>€</th><th>OK</th></tr></thead><tbody>${mkRows(viaRows)}</tbody></table>
-      <div class="print-footer">Totale giornata: ________________ €</div>
+      <div class="print-day-header">${esc(dayTitle)}</div>
+      <table class="print-table print-booklet">
+        <thead>
+          <tr>
+            <th class="col-driver">Autista</th>
+            <th class="col-plate">Targa</th>
+            <th class="col-notes">Ritiri / Viaggi / Note</th>
+          </tr>
+        </thead>
+        <tbody>${emptyRows}</tbody>
+      </table>
     </div>`;
   }
   $("printSheetArea").innerHTML = html;
@@ -841,6 +942,13 @@ document.querySelectorAll(".comp-gran").forEach((b) => b.addEventListener("click
   renderComp();
 }));
 
+$("btnCompPrevDay")?.addEventListener("click", () => { selectedDate = shiftISO(selectedDate, -1); renderComp(); });
+$("btnCompNextDay")?.addEventListener("click", () => { selectedDate = shiftISO(selectedDate, 1); renderComp(); });
+$("compDayInput")?.addEventListener("change", (e) => { if (e.target.value) { selectedDate = e.target.value; renderComp(); } });
+
+$("btnCompPrevWeek")?.addEventListener("click", () => { selectedDate = shiftISO(selectedDate, -7); renderComp(); });
+$("btnCompNextWeek")?.addEventListener("click", () => { selectedDate = shiftISO(selectedDate, 7); renderComp(); });
+$("compWeekInput")?.addEventListener("change", (e) => { if (e.target.value) { selectedDate = e.target.value; renderComp(); } });
 $("btnPrevDay").addEventListener("click", () => { selectedDate = shiftISO(selectedDate, -1); renderTrips(); });
 $("btnToday").addEventListener("click", () => { selectedDate = getTodayISO(); renderTrips(); });
 $("btnNextDay").addEventListener("click", () => { selectedDate = shiftISO(selectedDate, 1); renderTrips(); });

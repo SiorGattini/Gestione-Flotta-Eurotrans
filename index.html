@@ -148,8 +148,21 @@
             <button class="btn btn-primary comp-gran" data-gran="month" type="button">Mensile</button>
           </div>
           <div class="date-picker-group">
-            <label class="inline-label"><span>Mese:</span><input id="monthPickerInput" class="input" type="month" /></label>
-            <button id="btnToggleLockMonth" class="btn btn-ghost" type="button">Sblocca/Blocca mese</button>
+            <div id="compDayControls" class="inline-controls hidden">
+              <button id="btnCompPrevDay" class="btn btn-sm btn-ghost" type="button">←</button>
+              <input id="compDayInput" class="input input-sm" type="date" />
+              <button id="btnCompNextDay" class="btn btn-sm btn-ghost" type="button">→</button>
+            </div>
+            <div id="compWeekControls" class="inline-controls hidden">
+              <button id="btnCompPrevWeek" class="btn btn-sm btn-ghost" type="button">←</button>
+              <span id="compWeekRangeLabel" class="week-range-label"></span>
+              <input id="compWeekInput" class="input input-sm" type="date" title="Scegli un giorno della settimana" />
+              <button id="btnCompNextWeek" class="btn btn-sm btn-ghost" type="button">→</button>
+            </div>
+            <div id="compMonthControls" class="inline-controls">
+              <label class="inline-label"><span>Mese:</span><input id="monthPickerInput" class="input input-sm" type="month" /></label>
+            </div>
+            <button id="btnToggleLockMonth" class="btn btn-ghost" type="button">Blocca mese</button>
             <button id="btnCopyCompSummary" class="btn btn-ghost" type="button">Copia tabella</button>
           </div>
         </div>

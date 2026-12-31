@@ -1137,3 +1137,70 @@ body {
   background: var(--surface-2);
   border: 1px solid var(--border-soft);
 }
+
+.inline-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.week-range-label {
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+@media print {
+  .print-page {
+    page-break-after: always;
+    padding: 0;
+  }
+
+  .print-page:last-child {
+    page-break-after: auto;
+  }
+
+  .print-day-header {
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    margin-bottom: 8px;
+    padding-bottom: 4px;
+    border-bottom: 2px solid #000;
+  }
+
+  .print-booklet {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+
+  .print-booklet th,
+  .print-booklet td {
+    border: 1px solid #000;
+    padding: 6px 8px;
+  }
+
+  .print-booklet th {
+    font-size: 12px;
+    text-align: left;
+    background: #f1f5f9 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-booklet tbody td {
+    height: 14mm;
+    vertical-align: top;
+  }
+
+  .print-booklet .col-driver { width: 12%; }
+  .print-booklet .col-plate { width: 12%; }
+  .print-booklet .col-notes { width: 76%; }
+}
