@@ -930,3 +930,26 @@ body {
   border-color: #86efac;
   color: #15803d;
 }
+
+.macro-switch, .sub-nav { display: flex; gap: 6px; flex-wrap: wrap; }
+.macro-btn, .sub-pill { padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); font-weight: 700; cursor: pointer; }
+.macro-btn.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+.sub-pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.ym-row { display: flex; gap: 6px; }
+.grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px; }
+.inline-form { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.clean-list { margin: 0; padding-left: 18px; font-size: 0.9rem; }
+.warn-banner { background: #fef3c7; border: 1px solid #f59e0b; color: #92400e; padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-weight: 700; }
+.plate-link { cursor: pointer; }
+.deadline-ok strong { color: #15803d; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: center; justify-content: center; z-index: 50; }
+.modal-card { width: min(440px, 92vw); }
+.print-only { display: none; }
+@media print {
+  body > *:not(#printSheetArea) { display: none !important; }
+  #printSheetArea { display: block !important; background: #fff; color: #000; }
+  .print-page { page-break-after: always; padding: 12px; }
+  .print-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 12px; }
+  .print-table th, .print-table td { border: 1px solid #333; padding: 5px 6px; }
+  .print-footer { font-weight: 700; margin-top: 8px; }
+}

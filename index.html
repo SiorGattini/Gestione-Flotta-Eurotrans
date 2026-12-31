@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Gestione Flotta — Viaggi, Mezzi e Autisti</title>
+  <title>Eurotrans V6 — Operativo e Database Flotta</title>
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#ffffff" />
   <link rel="stylesheet" href="styles.css" />
@@ -11,18 +11,21 @@
 <body>
   <header class="topbar">
     <div class="topbar-brand">
-      <h1>Gestione Flotta &amp; Viaggi</h1>
-      <p class="subtitle">Operativo giornaliero, tariffe, compensi mensili e database</p>
+      <h1 id="macroTitle">Operativo &amp; Compensi</h1>
+      <div class="macro-switch" role="tablist">
+        <button id="btnMacroOp" class="macro-btn active" type="button">1. Operativo &amp; Compensi</button>
+        <button id="btnMacroDb" class="macro-btn" type="button">2. Database Flotta</button>
+      </div>
     </div>
 
-    <nav class="main-nav" role="tablist">
-      <button class="nav-pill active" data-view="trips" type="button">Viaggi &amp; Ritiri</button>
-      <button class="nav-pill" data-view="rates" type="button">Tariffe Viaggi/Ritiri</button>
-      <button class="nav-pill" data-view="monthly" type="button">Compensi &amp; Presenze</button>
-      <button class="nav-pill" data-view="database" type="button">Database Mezzi/Autisti</button>
+    <nav id="opSubNav" class="sub-nav">
+      <button class="sub-pill active" data-op="trips" type="button">Viaggi &amp; Ritiri</button>
+      <button class="sub-pill" data-op="comp" type="button">Compensi &amp; Presenze</button>
+      <button class="sub-pill" data-op="rates" type="button">Tariffe</button>
     </nav>
 
     <div class="topbar-actions">
+      <button id="btnOpenPrintModal" class="btn btn-ghost" type="button">Stampa fogli</button>
       <button id="btnExport" class="btn btn-ghost" type="button">Esporta JSON</button>
       <label class="btn btn-ghost" for="importFile">Importa</label>
       <input id="importFile" type="file" accept=".json" hidden />
@@ -30,211 +33,123 @@
   </header>
 
   <datalist id="rateSuggestionsList"></datalist>
+  <datalist id="modelSuggestionsList"></datalist>
 
   <main class="container">
-    <!-- ==================== VISTA 1: VIAGGI & RITIRI GIORNALIERI ==================== -->
-    <section id="tripsView">
-      <div class="sheet-toolbar card">
-        <div class="date-nav-group">
-          <button id="btnPrevDay" class="btn btn-ghost" type="button">← Ieri</button>
-          <button id="btnToday" class="btn btn-ghost" type="button">Oggi</button>
-          <button id="btnNextDay" class="btn btn-ghost" type="button">Domani →</button>
-        </div>
-
-        <div class="date-picker-group">
-          <span id="selectedDateLabel" class="date-human-label"></span>
-          <input id="tripDateInput" class="input date-input" type="date" aria-label="Seleziona data" />
-        </div>
-
-        <div class="quick-actions-group">
-          <button id="btnToggleRestDrawer" class="btn btn-ghost" type="button">Calcolo Pausa Autisti</button>
-          <button id="btnToggleLeaveBar" class="btn btn-ghost" type="button">Ferie del Giorno</button>
-        </div>
-      </div>
-
-      <div id="dayLeavePanel" class="card sub-panel hidden">
-        <div class="sub-panel-header">
-          <strong>Autisti in ferie / assenti oggi (cliccando si escludono dalle tendine del giorno):</strong>
-        </div>
-        <div id="dayLeaveChips" class="chips-wrap"></div>
-      </div>
-
-      <div id="weeklyRestPanel" class="card sub-panel hidden">
-        <div class="sub-panel-header">
-          <strong>Calcolo Pausa Settimanale &amp; Recupero (CE 561/2006)</strong>
-          <small class="hint-text">Regolare ≥ 45h · Ridotta 24h–44h45m (con calcolo ore da recuperare)</small>
-        </div>
-        <div id="restCalculatorsList" class="rest-list-grid"></div>
-      </div>
-
-      <!-- TABELLA 1: RITIRI -->
-      <div class="excel-block card">
-        <div class="excel-band band-ritiri">
-          <div class="band-title">
-            <span id="ritiriDateBadge" class="band-date"></span>
-            <span>RITIRI (Andata e ritiri giorno successivo)</span>
+    <!-- ==================== MACRO 1: OPERATIVO & COMPENSI ==================== -->
+    <section id="macroOpSection">
+      <!-- Sotto-vista A: Viaggi & Ritiri -->
+      <div id="opTripsView">
+        <div class="sheet-toolbar card">
+          <div class="date-nav-group">
+            <button id="btnPrevDay" class="btn btn-ghost" type="button">← Ieri</button>
+            <button id="btnToday" class="btn btn-ghost" type="button">Oggi</button>
+            <button id="btnNextDay" class="btn btn-ghost" type="button">Domani →</button>
           </div>
-          <div class="band-right">
-            <span class="band-total">Totale Ritiri: <strong id="totalRitiriAmount">0,00 €</strong></span>
-            <button id="btnAddRitiro" class="btn btn-sm btn-white" type="button">+ Riga Ritiro</button>
+          <div class="date-picker-group">
+            <span id="selectedDateLabel" class="date-human-label"></span>
+            <input id="tripDateInput" class="input date-input" type="date" />
+          </div>
+          <div class="quick-actions-group">
+            <button id="btnToggleAbsenceBar" class="btn btn-ghost" type="button">Ferie &amp; Malattie</button>
+            <button id="btnToggleRestDrawer" class="btn btn-ghost" type="button">Calcolo Pausa</button>
+            <a class="btn btn-ghost" href="https://app.visirun.com/app2/index.php/desktop/MainPage" target="_blank" rel="noopener">VisiRun</a>
           </div>
         </div>
 
-        <div class="table-scroll">
-          <table class="excel-table">
-            <thead>
-              <tr>
-                <th style="width: 138px;">Autista</th>
-                <th style="width: 155px;">Mezzo</th>
-                <th style="min-width: 280px;">Ritiri multipli (1 riga)</th>
-                <th style="width: 155px;">Note extra</th>
-                <th style="width: 72px;">Prese</th>
-                <th style="width: 132px;">Viaggio €</th>
-                <th style="width: 112px;">Autista €</th>
-                <th style="width: 66px; text-align:center;">Conf.</th>
-                <th style="width: 40px;"></th>
-              </tr>
-            </thead>
-            <tbody id="ritiriTableBody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- TABELLA 2: VIAGGI -->
-      <div class="excel-block card">
-        <div class="excel-band band-viaggi">
-          <div class="band-title">
-            <span id="viaggiDateBadge" class="band-date"></span>
-            <span>VIAGGI</span>
+        <div id="dayAbsencePanel" class="card sub-panel hidden">
+          <div class="sub-panel-header">
+            <strong>Assenze del giorno (clicca per ruotare: OK → F Ferie → M Malattia → 104)</strong>
           </div>
-          <div class="band-right">
-            <span class="band-total">Totale Viaggi: <strong id="totalViaggiAmount">0,00 €</strong></span>
-            <button id="btnAddViaggio" class="btn btn-sm btn-white" type="button">+ Riga Viaggio</button>
+          <div id="dayAbsenceChips" class="chips-wrap"></div>
+        </div>
+
+        <div id="weeklyRestPanel" class="card sub-panel hidden">
+          <div class="sub-panel-header">
+            <strong>Calcolo Pausa Settimanale (CE 561/2006 · 24h / quarti d'ora)</strong>
+          </div>
+          <div id="restCalculatorsList" class="rest-list-grid"></div>
+        </div>
+
+        <div class="excel-block card">
+          <div class="excel-band band-ritiri">
+            <div class="band-title"><span id="ritiriDateBadge" class="band-date"></span><span>RITIRI</span></div>
+            <div class="band-right">
+              <span class="band-total">Totale Ritiri: <strong id="totalRitiriAmount">0,00 €</strong></span>
+              <button id="btnAddRitiro" class="btn btn-sm btn-white" type="button">+ Riga Ritiro</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="excel-table">
+              <thead>
+                <tr>
+                  <th style="width:135px;">Autista</th>
+                  <th style="width:165px;">Mezzo</th>
+                  <th style="min-width:260px;">Ritiri (1 riga)</th>
+                  <th style="width:150px;">Note extra</th>
+                  <th style="width:68px;">Prese</th>
+                  <th style="width:120px;">Viaggio €</th>
+                  <th style="width:105px;">Autista €</th>
+                  <th style="width:62px; text-align:center;">OK</th>
+                  <th style="width:38px;"></th>
+                </tr>
+              </thead>
+              <tbody id="ritiriTableBody"></tbody>
+            </table>
           </div>
         </div>
 
-        <div class="table-scroll">
-          <table class="excel-table">
-            <thead>
-              <tr>
-                <th style="width: 138px;">Autista</th>
-                <th style="width: 155px;">Mezzo</th>
-                <th style="min-width: 280px;">Destinazioni / Giro (1 riga)</th>
-                <th style="width: 155px;">Note extra</th>
-                <th style="width: 72px;">Scarichi</th>
-                <th style="width: 132px;">Viaggio €</th>
-                <th style="width: 112px;">Autista €</th>
-                <th style="width: 66px; text-align:center;">Conf.</th>
-                <th style="width: 40px;"></th>
-              </tr>
-            </thead>
-            <tbody id="viaggiTableBody"></tbody>
-          </table>
-        </div>
-
-        <div class="grand-total-bar">
-          <span>Riepilogo Giornata:</span>
-          <span>Viaggi + Ritiri: <strong id="grandTotalViaggi">0,00 €</strong></span>
-          <span>Compensi Autisti: <strong id="grandTotalAutisti">0,00 €</strong></span>
-        </div>
-      </div>
-    </section>
-
-    <button class="nav-pill" data-view="rates" type="button">Tariffe Viaggi/Ritiri</button>
-
-    <!-- ==================== VISTA 2: DATABASE TARIFFE VIAGGI / RITIRI ==================== -->
-    <section id="ratesView" class="hidden">
-      <div class="sheet-toolbar card">
-        <div>
-          <strong>Database Tariffe Viaggi &amp; Ritiri</strong>
-          <div class="hint-text">
-            Quando digiti una voce nella riga (es. "Pa" → "Pam Pontedera") il prezzo viene suggerito in automatico. Per i giri multipli vicini il sistema usa la tariffa più alta + supplemento (default 22 €), modificabile a mano.
+        <div class="excel-block card">
+          <div class="excel-band band-viaggi">
+            <div class="band-title"><span id="viaggiDateBadge" class="band-date"></span><span>VIAGGI</span></div>
+            <div class="band-right">
+              <span class="band-total">Totale Viaggi: <strong id="totalViaggiAmount">0,00 €</strong></span>
+              <button id="btnAddViaggio" class="btn btn-sm btn-white" type="button">+ Riga Viaggio</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="excel-table">
+              <thead>
+                <tr>
+                  <th style="width:135px;">Autista</th>
+                  <th style="width:165px;">Mezzo</th>
+                  <th style="min-width:260px;">Destinazioni (1 riga)</th>
+                  <th style="width:150px;">Note extra</th>
+                  <th style="width:68px;">Scarichi</th>
+                  <th style="width:120px;">Viaggio €</th>
+                  <th style="width:105px;">Autista €</th>
+                  <th style="width:62px; text-align:center;">OK</th>
+                  <th style="width:38px;"></th>
+                </tr>
+              </thead>
+              <tbody id="viaggiTableBody"></tbody>
+            </table>
+          </div>
+          <div class="grand-total-bar">
+            <span>Totale Viaggi giornalieri: <strong id="grandTotalViaggi">0,00 €</strong></span>
+            <span>Compensi Autisti: <strong id="grandTotalAutisti">0,00 €</strong></span>
           </div>
         </div>
       </div>
 
-      <form id="rateForm" class="card form-card">
-        <h2>Aggiungi / Aggiorna Tariffa</h2>
-        <div class="grid-3">
-          <label class="field">
-            <span>Tipo</span>
-            <select id="rateTypeInput" class="input">
-              <option value="both">Viaggio / Ritiro</option>
-              <option value="viaggio">Solo Viaggio</option>
-              <option value="ritiro">Solo Ritiro</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Nome voce *</span>
-            <input id="rateNameInput" class="input" type="text" required placeholder="Es. Pam Pontedera" />
-          </label>
-          <label class="field">
-            <span>Zona / Polo vicino (per giri multipli)</span>
-            <input id="rateZoneInput" class="input" type="text" placeholder="Es. Valdera / Toscana" />
-          </label>
+      <!-- Sotto-vista B: Compensi & Presenze (Giornaliero / Settimanale / Mensile) -->
+      <div id="opCompView" class="hidden">
+        <div class="sheet-toolbar card">
+          <div class="date-nav-group">
+            <button class="btn btn-ghost comp-gran" data-gran="day" type="button">Giornaliero</button>
+            <button class="btn btn-ghost comp-gran" data-gran="week" type="button">Settimanale</button>
+            <button class="btn btn-primary comp-gran" data-gran="month" type="button">Mensile</button>
+          </div>
+          <div class="date-picker-group">
+            <label class="inline-label"><span>Mese:</span><input id="monthPickerInput" class="input" type="month" /></label>
+            <button id="btnToggleLockMonth" class="btn btn-ghost" type="button">Sblocca/Blocca mese</button>
+            <button id="btnCopyCompSummary" class="btn btn-ghost" type="button">Copia tabella</button>
+          </div>
         </div>
-        <div class="grid-3">
-          <label class="field">
-            <span>Prezzo base (€) *</span>
-            <input id="ratePriceInput" class="input" type="number" step="0.01" required placeholder="639" />
-          </label>
-          <label class="field">
-            <span>Compenso autista suggerito (€)</span>
-            <input id="rateDriverPayInput" class="input" type="number" step="0.01" placeholder="0" />
-          </label>
-          <label class="field">
-            <span>Supplemento consegna extra (€)</span>
-            <input id="rateExtraStopInput" class="input" type="number" step="0.01" value="22" />
-          </label>
-        </div>
-        <div class="form-actions">
-          <button type="submit" class="btn btn-primary">Salva Tariffa</button>
-          <button type="button" id="btnResetRateForm" class="btn btn-ghost">Pulisci</button>
-        </div>
-      </form>
 
-      <div class="excel-block card">
-        <div class="excel-band band-neutral">
-          <div class="band-title"><span>ELENCO TARIFFE SALVATE</span></div>
-          <input id="rateSearchInput" class="input rate-search-input" type="search" placeholder="Cerca voce o zona..." />
-        </div>
-        <div class="table-scroll">
-          <table class="excel-table">
-            <thead>
-              <tr>
-                <th>Tipo</th>
-                <th>Voce</th>
-                <th>Zona</th>
-                <th style="text-align:right;">Prezzo €</th>
-                <th style="text-align:right;">Autista €</th>
-                <th style="text-align:right;">Extra €</th>
-                <th style="width: 90px; text-align:center;">Azioni</th>
-              </tr>
-            </thead>
-            <tbody id="ratesTableBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== VISTA 3: COMPENSI & PRESENZE DEL MESE ==================== -->
-    <section id="monthlyView" class="hidden">
-      <div class="sheet-toolbar card">
-        <div class="month-nav">
-          <label class="inline-label">
-            <span>Mese di riferimento:</span>
-            <input id="monthPickerInput" class="input" type="month" />
-          </label>
-        </div>
-        <div class="hint-text">
-          I totali viaggio/trasferte sono calcolati in automatico dalle righe inserite in <strong>Viaggi &amp; Ritiri</strong>. Clicca sulle celle dei giorni per segnare <strong>F</strong> (Ferie), <strong>104</strong> o <strong>M</strong> (Malattia).
-        </div>
-      </div>
-
-      <div class="monthly-split">
         <div class="excel-block card">
           <div class="excel-band band-neutral">
-            <div class="band-title"><span>CONTEGGI COMPENSI &amp; TRASFERTE DEL MESE</span></div>
+            <div class="band-title"><span id="compPeriodTitle">RIEPILOGO COMPENSI</span></div>
           </div>
           <div class="table-scroll">
             <table class="excel-table">
@@ -242,219 +157,186 @@
                 <tr>
                   <th>Autista</th>
                   <th style="text-align:right;">Righe</th>
-                  <th style="text-align:right;">Fatturato Viaggi €</th>
-                  <th style="text-align:right;">Compensi Autista €</th>
-                  <th style="text-align:center;">Giorni F / 104 / M</th>
-                  <th>Note mese</th>
+                  <th style="text-align:right;">Fatturato €</th>
+                  <th style="text-align:right;">Compensi €</th>
+                  <th style="text-align:center;">F / M / 104</th>
+                  <th>Note</th>
                 </tr>
               </thead>
-              <tbody id="monthlySummaryBody"></tbody>
+              <tbody id="compSummaryBody"></tbody>
             </table>
           </div>
         </div>
 
         <div class="excel-block card">
           <div class="excel-band band-neutral">
-            <div class="band-title"><span>PRESENZE &amp; FERIE MENSILI (Clicca sulla cella per cambiare)</span></div>
+            <div class="band-title"><span>PRESENZE MENSILI (Clicca: vuota → F → M → 104)</span></div>
           </div>
           <div class="table-scroll">
             <table id="attendanceMatrixTable" class="excel-table matrix-table"></table>
           </div>
         </div>
       </div>
+
+      <!-- Sotto-vista C: Tariffe -->
+      <div id="opRatesView" class="hidden">
+        <form id="rateForm" class="card form-card">
+          <h2>Nuova / Modifica Tariffa</h2>
+          <div class="grid-3">
+            <label class="field"><span>Tipo</span><select id="rateTypeInput" class="input"><option value="both">Entrambi</option><option value="viaggio">Viaggio</option><option value="ritiro">Ritiro</option></select></label>
+            <label class="field"><span>Voce *</span><input id="rateNameInput" class="input" type="text" required placeholder="Es. Pam Pontedera" /></label>
+            <label class="field"><span>Zona</span><input id="rateZoneInput" class="input" type="text" placeholder="Es. Valdera" /></label>
+          </div>
+          <div class="grid-3">
+            <label class="field"><span>Prezzo base (€) *</span><input id="ratePriceInput" class="input" type="number" step="0.01" required /></label>
+            <label class="field"><span>Compenso autista (€)</span><input id="rateDriverPayInput" class="input" type="number" step="0.01" /></label>
+            <label class="field"><span>Extra tappe vicine (€)</span><input id="rateExtraStopInput" class="input" type="number" step="0.01" value="22" /></label>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Salva Tariffa</button>
+            <button type="button" id="btnResetRateForm" class="btn btn-ghost">Pulisci</button>
+          </div>
+        </form>
+        <div class="excel-block card">
+          <div class="excel-band band-neutral">
+            <span>LISTINO TARIFFE</span>
+            <input id="rateSearchInput" class="input rate-search-input" type="search" placeholder="Cerca..." />
+          </div>
+          <div class="table-scroll">
+            <table class="excel-table">
+              <thead><tr><th>Tipo</th><th>Voce</th><th>Zona</th><th style="text-align:right;">Prezzo</th><th style="text-align:right;">Autista</th><th style="text-align:right;">Extra</th><th></th></tr></thead>
+              <tbody id="ratesTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <!-- ==================== VISTA 4: DATABASE (TRATTORI / RIMORCHI / AUTISTI) ==================== -->
-    <section id="databaseView" class="hidden">
+    <!-- ==================== MACRO 2: DATABASE FLOTTA ==================== -->
+    <section id="macroDbSection" class="hidden">
       <nav class="tabs" role="tablist">
-        <button class="tab active" data-tab="tractors" type="button">
-          Trattori <span id="countTractors" class="badge">0</span>
-        </button>
-        <button class="tab" data-tab="trailers" type="button">
-          Rimorchi <span id="countTrailers" class="badge">0</span>
-        </button>
-        <button class="tab" data-tab="drivers" type="button">
-          Autisti <span id="countDrivers" class="badge">0</span>
-        </button>
+        <button class="tab active" data-tab="drivers" type="button">Autisti <span id="countDrivers" class="badge">0</span></button>
+        <button class="tab" data-tab="tractors" type="button">Trattori <span id="countTractors" class="badge">0</span></button>
+        <button class="tab" data-tab="trailers" type="button">Rimorchi <span id="countTrailers" class="badge">0</span></button>
       </nav>
 
       <section class="toolbar">
-        <input
-          id="searchInput"
-          class="input search"
-          type="search"
-          placeholder="Cerca per targa, marca, modello o anno..."
-        />
-        <select id="statusFilterSelect" class="input sort-select" aria-label="Filtra stato">
+        <input id="searchInput" class="input search" type="search" placeholder="Cerca..." />
+        <select id="statusFilterSelect" class="input sort-select">
           <option value="all">Tutti gli stati</option>
-          <option value="attivo">Solo Operativi</option>
-          <option value="fermo">Solo Fermi</option>
-          <option value="officina">Solo In officina</option>
-          <option value="noleggio">Solo A noleggio</option>
+          <option value="attivo">Operativo</option>
+          <option value="noleggio">A noleggio</option>
+          <option value="officina">In officina</option>
+          <option value="fermo">Fermo</option>
         </select>
-        <select id="sortSelect" class="input sort-select" aria-label="Ordina per">
-          <option value="plate_asc">Ordina per targa (A-Z)</option>
-          <option value="year_asc">Età: più vecchi prima</option>
-          <option value="year_desc">Età: più nuovi prima</option>
-          <option value="rev_asc">Revisione: mese più vicino</option>
-          <option value="atp_asc">ATP: scadenza più vicina</option>
-        </select>
-        <button id="btnToggleForm" class="btn btn-primary" type="button">
-          + Aggiungi
-        </button>
+        <select id="sortSelect" class="input sort-select"></select>
+        <button id="btnToggleForm" class="btn btn-primary" type="button">+ Aggiungi</button>
       </section>
 
-      <form id="fleetForm" class="card form-card hidden">
-        <h2 id="formTitle">Nuovo trattore</h2>
+      <div id="similarPlateBanner" class="warn-banner hidden"></div>
 
-        <div class="grid-2">
-          <label class="field">
-            <span>Targa *</span>
-            <input id="plateInput" class="input plate-input" type="text" required placeholder="ES. GA123BC" />
-          </label>
-
-          <label class="field" id="brandSelectField">
-            <span>Marca trattore</span>
-            <select id="brandSelect" class="input">
-              <option value="DAF">DAF</option>
-              <option value="IVECO">IVECO</option>
-              <option value="Volvo">Volvo</option>
-              <option value="Scania">Scania</option>
-              <option value="MAN">MAN</option>
-              <option value="Mercedes-Benz">Mercedes-Benz</option>
-              <option value="Renault">Renault</option>
-              <option value="Ford">Ford</option>
-              <option value="Altro">Altro</option>
-            </select>
-          </label>
-
-          <label class="field hidden" id="brandTextField">
-            <span>Marca rimorchio</span>
-            <input id="brandTextInput" class="input" type="text" placeholder="Es. Schmitz, Krone, Lamberet..." />
-          </label>
-        </div>
-
-        <div class="grid-3">
-          <label class="field">
-            <span>Modello / Tipo</span>
-            <input id="modelInput" class="input" type="text" placeholder="Es. XF 480 / Frigo" />
-          </label>
-
-          <label class="field">
-            <span>Anno immatricolazione</span>
-            <input id="yearInput" class="input" type="number" min="1970" max="2035" placeholder="Es. 2021" />
-          </label>
-
-          <label class="field">
-            <span>Mese/Anno Revisione</span>
-            <input id="revisionMonthInput" class="input" type="month" />
-          </label>
-        </div>
-
-        <div class="grid-2">
-          <label class="check-inline-box">
-            <input id="revisionBookedInput" type="checkbox" />
-            <span>Revisione già prenotata</span>
-          </label>
-
-          <label class="field hidden" id="atpField">
-            <span>Scadenza ATP (frigo/isotermico)</span>
-            <input id="atpInput" class="input" type="date" />
-          </label>
-        </div>
-
-        <div class="grid-2">
-          <label class="field">
-            <span>Stato mezzo</span>
-            <select id="statusInput" class="input">
-              <option value="attivo">Operativo</option>
-              <option value="officina">In officina</option>
-              <option value="fermo">Fermo</option>
-              <option value="noleggio">A noleggio</option>
-            </select>
-          </label>
-
-          <label class="field" id="linkedTrailerField">
-            <span>Rimorchio agganciato (opzionale)</span>
-            <select id="linkedTrailerSelect" class="input">
-              <option value="">— Nessun rimorchio —</option>
-            </select>
-          </label>
-        </div>
-
-        <label class="field">
-          <span>Libretto / Documento (PDF)</span>
-          <input id="pdfInput" class="input" type="file" accept="application/pdf,.pdf" />
-          <small id="currentPdfLabel" class="hint-text">Nessun PDF allegato</small>
-        </label>
-
-        <div class="form-actions">
-          <button type="submit" class="btn btn-primary">Salva</button>
-          <button type="button" id="btnCancelForm" class="btn btn-ghost">Annulla</button>
-        </div>
-      </form>
-
+      <!-- Form Autista -->
       <form id="driverForm" class="card form-card hidden">
         <h2 id="driverFormTitle">Nuovo autista</h2>
-
         <div class="grid-2">
-          <label class="field">
-            <span>Nome e cognome *</span>
-            <input id="driverFullNameInput" class="input" type="text" required placeholder="Es. Ionut Popescu" />
-          </label>
-
-          <label class="field">
-            <span>Nome assegnato (nickname)</span>
-            <input id="driverNicknameInput" class="input" type="text" placeholder="Es. Ionut / Ivan" />
-          </label>
+          <label class="field"><span>Nome e cognome *</span><input id="driverFullNameInput" class="input" type="text" required /></label>
+          <label class="field"><span>Nickname / Nome breve</span><input id="driverNicknameInput" class="input" type="text" /></label>
         </div>
-
+        <div class="grid-3">
+          <label class="field"><span>Telefono</span><input id="driverPhoneInput" class="input" type="tel" /></label>
+          <label class="field"><span>Scadenza patente</span><input id="driverLicenseExpiryInput" class="input" type="date" /></label>
+          <label class="field"><span>Scadenza CQC</span><input id="driverCqcExpiryInput" class="input" type="date" /></label>
+        </div>
         <div class="grid-2">
-          <label class="field">
-            <span>Telefono</span>
-            <input id="driverPhoneInput" class="input" type="tel" placeholder="Es. +39 333 1234567" />
-          </label>
-
-          <label class="field">
-            <span>Nazionalità</span>
-            <input id="driverNationalityInput" class="input" type="text" placeholder="Es. Italia, Romania..." />
-          </label>
+          <label class="field"><span>Camion abituale</span><select id="driverVehicleSelect" class="input"></select></label>
+          <label class="check-inline-box"><input id="driverExcludeTripsInput" type="checkbox" /><span>Escludi dalle tendine viaggi/ritiri quotidiani</span></label>
         </div>
-
-        <div class="grid-2">
-          <label class="field">
-            <span>Scadenza patente</span>
-            <input id="driverLicenseExpiryInput" class="input" type="date" />
-          </label>
-
-          <label class="field">
-            <span>Scadenza CQC</span>
-            <input id="driverCqcExpiryInput" class="input" type="date" />
-          </label>
-        </div>
-
-        <label class="field">
-          <span>Camion assegnato abituale (solo trattori disponibili)</span>
-          <select id="driverVehicleSelect" class="input">
-            <option value="">— Nessun camion assegnato —</option>
-          </select>
-        </label>
-
-        <label class="field">
-          <span>Documento PDF (Patente / CQC)</span>
-          <input id="driverPdfInput" class="input" type="file" accept="application/pdf,.pdf" />
-          <small id="driverCurrentPdfLabel" class="hint-text">Nessun PDF allegato</small>
-        </label>
-
         <div class="form-actions">
           <button type="submit" class="btn btn-primary">Salva</button>
           <button type="button" id="btnCancelDriverForm" class="btn btn-ghost">Annulla</button>
         </div>
       </form>
 
+      <!-- Form Mezzo (Trattore / Rimorchio) -->
+      <form id="fleetForm" class="card form-card hidden">
+        <h2 id="formTitle">Nuovo mezzo</h2>
+        <div class="grid-3">
+          <label class="field"><span>Targa *</span><input id="plateInput" class="input plate-input" type="text" required /></label>
+          <label class="field" id="brandSelectField"><span>Marca</span><select id="brandSelect" class="input"><option>DAF</option><option>IVECO</option><option>Volvo</option><option>Scania</option><option>MAN</option><option>Mercedes-Benz</option><option>Renault</option><option>Ford</option><option>Altro</option></select></label>
+          <label class="field hidden" id="brandTextField"><span>Marca rimorchio</span><input id="brandTextInput" class="input" type="text" /></label>
+          <label class="field"><span>Modello</span><input id="modelInput" class="input" type="text" list="modelSuggestionsList" /></label>
+        </div>
+        <div class="grid-4">
+          <label class="field"><span>Anno</span><input id="yearInput" class="input" type="number" /></label>
+          <label class="field"><span>Ultima revisione (GG/MM/AAAA)</span><input id="lastRevDateInput" class="input" type="date" /></label>
+          <label class="field"><span>Prenotazione rev. (GG/MM/AAAA)</span><input id="bookedRevDateInput" class="input" type="date" /></label>
+          <label class="field"><span>Scad. revisione (MM/AAAA)</span><div class="ym-row"><select id="revMonthSel" class="input"></select><select id="revYearSel" class="input"></select></div></label>
+        </div>
+        <div class="grid-4">
+          <label class="field" id="tachoField"><span>Cronotachigrafo (MM/AAAA)</span><div class="ym-row"><select id="tachoMonthSel" class="input"></select><select id="tachoYearSel" class="input"></select></div></label>
+          <label class="field hidden" id="atpField"><span>Scad. ATP (MM/AAAA)</span><div class="ym-row"><select id="atpMonthSel" class="input"></select><select id="atpYearSel" class="input"></select></div></label>
+          <label class="field"><span>Stato</span><select id="statusInput" class="input"><option value="attivo">Operativo</option><option value="noleggio">A noleggio</option><option value="officina">In officina</option><option value="fermo">Fermo</option></select></label>
+          <label class="field"><span>Noleggiato a (se a noleggio)</span><input id="rentalToInput" class="input" type="text" placeholder="Es. Azienda X" /></label>
+        </div>
+        <div class="grid-2">
+          <label class="field" id="linkedTrailerField"><span>Rimorchio agganciato</span><select id="linkedTrailerSelect" class="input"></select></label>
+          <label class="field"><span>PDF (archivio completo in V7)</span><input id="pdfInput" class="input" type="file" accept="application/pdf,.pdf" /><small id="currentPdfLabel" class="hint-text"></small></label>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Salva</button>
+          <button type="button" id="btnCancelForm" class="btn btn-ghost">Annulla</button>
+        </div>
+      </form>
+
       <div id="cardsList" class="cards-grid"></div>
+
+      <!-- Pannello dettaglio mezzo: Storico Revisioni + Fatture Mensili -->
+      <div id="vehicleDetailDrawer" class="card sub-panel hidden">
+        <div class="sub-panel-header">
+          <strong id="detailTitle">Dettaglio Mezzo</strong>
+          <button id="btnCloseDetail" class="btn btn-sm btn-ghost" type="button">Chiudi</button>
+        </div>
+        <div class="grid-2">
+          <div>
+            <h3>Storico Revisioni</h3>
+            <div class="inline-form">
+              <input id="histDateInput" class="input input-sm" type="date" />
+              <input id="histNoteInput" class="input input-sm" type="text" placeholder="Esito / note..." />
+              <button id="btnAddHist" class="btn btn-sm btn-primary" type="button">Aggiungi</button>
+            </div>
+            <ul id="histList" class="clean-list"></ul>
+          </div>
+          <div>
+            <h3>Fatture &amp; Costo Mensile (<span id="invMonthLabel"></span>)</h3>
+            <div class="inline-form">
+              <input id="invDescInput" class="input input-sm" type="text" placeholder="Gomme, tagliando, noleggio..." />
+              <input id="invAmtInput" class="input input-sm" type="number" step="0.01" placeholder="€" style="width:95px;" />
+              <button id="btnAddInv" class="btn btn-sm btn-primary" type="button">Aggiungi</button>
+            </div>
+            <ul id="invList" class="clean-list"></ul>
+            <div class="meta-line">Totale mese mezzo: <strong id="invMonthTotal">0,00 €</strong></div>
+          </div>
+        </div>
+      </div>
     </section>
   </main>
+
+  <!-- Modale Stampa Fogli Cartacei Multi-Giorno -->
+  <div id="printModal" class="modal-backdrop hidden">
+    <div class="modal-card card">
+      <h2>Stampa fogli da compilare a mano</h2>
+      <div class="grid-2">
+        <label class="field"><span>Giorno iniziale</span><input id="printStartDate" class="input" type="date" /></label>
+        <label class="field"><span>Quanti giorni stampare</span><input id="printDaysCount" class="input" type="number" min="1" max="14" value="3" /></label>
+      </div>
+      <div class="form-actions">
+        <button id="btnConfirmPrint" class="btn btn-primary" type="button">Genera e Stampa</button>
+        <button id="btnClosePrintModal" class="btn btn-ghost" type="button">Annulla</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="printSheetArea" class="print-only"></div>
 
   <script src="app.js"></script>
 </body>
